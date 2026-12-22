@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/ekko
+/ekko.exe
+/ekko-init
+/ekko-init.exe
+*.test
