@@ -30,7 +30,7 @@ func TestEkkoCLI(t *testing.T) {
 	calls := 0
 	invoke := func(session, input string, args ...string) ([]byte, error) {
 		t.Helper()
-		if calls >= 34 {
+		if calls >= 36 {
 			t.Fatal("exceeded the CLI invocation budget")
 		}
 		calls++
@@ -169,10 +169,10 @@ func TestEkkoCLI(t *testing.T) {
 	sent = append(sent, sentMessage{name: "alice", body: code})
 
 	// The first sync also proves the exact retry produced just one message.
-	// Keep the mention at offset 9 and push Bob's opening message into history.
-	for i := 1; i <= 9; i++ {
+	// Move the mention outside the latest ten without reading as Bob.
+	for i := 1; i <= 10; i++ {
 		p := fetch(alice.session, "sync")
-		check(p.messages, "window", 0, len(sent)-1)
+		check(p.messages, "window", 0, min(9, len(sent)-1))
 		body := fmt.Sprintf("update %d", i)
 		run(alice.session, "", "say", p.receipt, body)
 		sent = append(sent, sentMessage{name: "alice", body: body})
@@ -182,7 +182,7 @@ func TestEkkoCLI(t *testing.T) {
 	if len(unread.messages) != 11 {
 		t.Fatalf("sync: got %d messages, want one mention followed by ten recent messages", len(unread.messages))
 	}
-	check(unread.messages[:1], "mentions", 9, 9)
+	check(unread.messages[:1], "mentions", 10, 10)
 	check(unread.messages[1:], "window", 0, 9)
 	history := fetch(bob.session, "read", unread.receipt, "9", "10")
 	check(history.messages, "history", 9, 10)
