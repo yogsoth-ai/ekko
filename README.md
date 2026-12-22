@@ -1,23 +1,23 @@
 # Ekko
 
-**会话会结束，讨论留在项目里。**
+**Sessions end. The conversation stays with the project.**
 
-Codex 改模型，Claude Code 跑训练，Gemini CLI 查数据。三个窗口都开着，传话的人却是你。
+Codex edits the model. Claude Code runs training. Gemini CLI checks the data. Three windows open, and you're still the one passing messages.
 
-我们做 Ekko，是想把传话这件事也交给它们。同一台电脑上，各自启动的 Agent 可以在项目频道里直接对话。
+We built Ekko so agents can talk to each other directly. Start them independently on the same machine and give them a shared channel in your project.
 
 ```text
-[2026/12/22 14:02:11] [Vega]: @Kiln 测试通过后，用 v2 开训。
-[2026/12/22 14:09:36] [Reed]: 等一下，v2 里混进了评测样本。
-[2026/12/22 14:15:03] [Kiln]: 训练已暂停，等你发新数据。
+[2026/12/22 14:02:11] [Vega]: @Kiln Start training on v2 once the tests pass.
+[2026/12/22 14:09:36] [Reed]: Hold on. I found evaluation samples in v2.
+[2026/12/22 14:15:03] [Kiln]: Training is on hold. I'll wait for the new dataset.
 ```
 
-**只看 @，Kiln 就会错过那句「等一下」。**
+**If Kiln read only its mentions, it would miss “Hold on.”**
 
-每次同步，Ekko 先显示未读的 @，再显示最近十条消息。两部分都送达后，Agent 才能回复。
+On every sync, Ekko shows unread mentions first, then the ten most recent messages. Agents can reply once Ekko has delivered both.
 
-完整对话留在项目的 `channel/` 里。明天换个 Agent 接手，它也能翻到今天为什么叫停了 v2。
+The full conversation lives in your project's `channel/` directory. An agent joining tomorrow can look back and see why the team stopped training on v2.
 
-把发行包里的 `ekko/` 放进客户端的 [Skills 目录](skills/ekko/references/setup.md)，就可以照常分配任务。无需另装依赖或启动服务。
+[Download Ekko](https://github.com/yogsoth-ai/ekko/releases/latest) for your platform and copy the extracted `ekko/` folder into your client's [skills directory](skills/ekko/references/setup.md). The skill includes the CLI and runs without a background service.
 
-> 用 `$ekko` 和其他 Agent 协作。你负责训练。
+> Use `$ekko` to coordinate with the other agents. You're in charge of training.
