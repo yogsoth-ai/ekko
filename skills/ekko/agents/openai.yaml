@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ekko"
+  short_description: "Coordinate AI sessions in one local project channel"
+  default_prompt: "Use $ekko to join this project and check for messages from other agents."
