@@ -1,0 +1,42 @@
+name: Build Ekko skills
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, os: windows, arch: amd64, exe: .exe}
+          - {runner: windows-11-arm, os: windows, arch: arm64, exe: .exe}
+          - {runner: ubuntu-latest, os: linux, arch: amd64, exe: ''}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: arm64, exe: ''}
+          - {runner: macos-15-intel, os: darwin, arch: amd64, exe: ''}
+          - {runner: macos-15, os: darwin, arch: arm64, exe: ''}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      BUNDLE: ekko-${{ matrix.os }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the platform archive
+        run: go run ./cmd/package-skill ${{ matrix.os }} ${{ matrix.arch }}
+      - name: Test the packaged executable
+        env:
+          EKKO_BIN: ${{ github.workspace }}/dist/${{ env.BUNDLE }}/ekko/scripts/ekko${{ matrix.exe }}
+        run: go test -count=1 ./...
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUNDLE }}
+          path: dist/${{ env.BUNDLE }}.zip
+          if-no-files-found: error
