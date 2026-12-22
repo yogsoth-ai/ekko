@@ -1,44 +1,46 @@
 package skill
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
-func TestInstall(t *testing.T) {
+func TestInstallCompleteBundle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-
-	if err := Install("all"); err != nil {
+	bin := filepath.Join(home, "fixture")
+	if err := os.WriteFile(bin, []byte("test program"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{".agents", ".claude", ".gemini"} {
-		path := filepath.Join(home, dir, "skills", "ekko", "SKILL.md")
-		got, err := os.ReadFile(path)
-		if err != nil {
+	resources := os.DirFS("../..")
+	for _, target := range []string{"all", "codex"} {
+		if err := Install(target, resources, bin); err != nil {
 			t.Fatal(err)
 		}
-		if len(got) == 0 || !bytes.Equal(got, instructions) {
-			t.Errorf("unexpected skill at %s", path)
+	}
+	program := "ekko"
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	for _, dir := range []string{".agents", ".claude", ".gemini"} {
+		dest := filepath.Join(home, dir, "skills", "ekko")
+		for _, file := range []string{"SKILL.md", "references/setup.md", "agents/openai.yaml", "scripts/" + program} {
+			if b, err := os.ReadFile(filepath.Join(dest, file)); err != nil || len(b) == 0 {
+				t.Fatalf("missing %s: %v", file, err)
+			}
 		}
 	}
-	if err := Install("codex"); err != nil {
-		t.Fatalf("reinstall: %v", err)
-	}
-
 	path := filepath.Join(home, ".claude", "skills", "ekko", "SKILL.md")
-	const custom = "Local instructions"
-	if err := os.WriteFile(path, []byte(custom), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("custom"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Install("claude"); err == nil {
-		t.Error("expected a conflict with the local skill")
+	if err := Install("claude", resources, bin); err == nil {
+		t.Fatal("expected conflict")
 	}
-	got, err := os.ReadFile(path)
-	if err != nil || string(got) != custom {
-		t.Fatalf("local skill after conflict = %q, %v", got, err)
+	if b, _ := os.ReadFile(path); string(b) != "custom" {
+		t.Fatal("local edits lost")
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +11,9 @@ import (
 	"github.com/yogsoth-ai/ekko/internal/chat"
 	"github.com/yogsoth-ai/ekko/internal/skill"
 )
+
+//go:embed skills/ekko/SKILL.md skills/ekko/agents skills/ekko/references skills/ekko/scripts/ekko-init skills/ekko/scripts/ekko-init.cmd LICENSE
+var resources embed.FS
 
 func main() {
 	os.Exit(run(os.Args[0], os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -39,7 +43,11 @@ func run(argv0 string, args []string, stdin io.Reader, stdout, stderr io.Writer)
 
 func (cmd command) execute(stdin io.Reader, out *output) error {
 	if cmd.verb == "install-skill" {
-		return out.ok("Installed skill for "+cmd.arg, skill.Install(cmd.arg))
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return out.ok("Installed skill for "+cmd.arg, skill.Install(cmd.arg, resources, exe))
 	}
 
 	db, err := chat.Open(cmd.root, cmd.verb == "init")

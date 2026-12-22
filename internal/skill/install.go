@@ -1,32 +1,30 @@
-// Package skill installs Ekko's embedded instructions for local agents.
+// Package skill installs the native program and its matching instructions.
 package skill
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
-//go:embed SKILL.md
-var instructions []byte
-
-// Install installs the skill for the current user. An empty target selects Codex.
-func Install(target string) error {
+// Install copies the complete skill. Refuse to replace local edits.
+func Install(target string, resources fs.FS, executable string) error {
 	var dirs []string
 	switch target {
-	case "", "codex":
+	case "codex":
 		dirs = []string{".agents"}
 	case "claude", "gemini":
 		dirs = []string{"." + target}
 	case "all":
 		dirs = []string{".agents", ".claude", ".gemini"}
 	default:
-		return fmt.Errorf("unknown skill target %q (expected codex, claude, gemini, or all)", target)
+		return fmt.Errorf("unknown skill target %q", target)
 	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -36,22 +34,51 @@ func Install(target string) error {
 		return err
 	}
 	defer root.Close()
-
 	var errs []error
 	for _, dir := range dirs {
-		if err := installIn(root, filepath.Join(dir, "skills", "ekko")); err != nil {
+		if err := Copy(root, filepath.Join(dir, "skills", "ekko"), resources, executable); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func installIn(root *os.Root, dir string) error {
-	if err := root.MkdirAll(dir, 0o755); err != nil {
+func Copy(root *os.Root, dir string, resources fs.FS, executable string) error {
+	const prefix = "skills/ekko/"
+	program, launcher := "scripts/ekko", "scripts/ekko-init"
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+		launcher += ".cmd"
+	}
+	files := []string{"LICENSE", prefix + "agents/openai.yaml", prefix + "references/setup.md", prefix + "references/messages.md", prefix + launcher, program, prefix + "SKILL.md"}
+	// Install the discovery entry last so incomplete installations stay hidden.
+	for _, file := range files {
+		var data []byte
+		var err error
+		mode := fs.FileMode(0644)
+		if file == program {
+			data, err = os.ReadFile(executable)
+		} else {
+			data, err = fs.ReadFile(resources, file)
+		}
+		if err != nil {
+			return err
+		}
+		if file == program || file == prefix+launcher {
+			mode = 0755
+		}
+		path := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(file, prefix)))
+		if err := put(root, path, data, mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func put(root *os.Root, path string, data []byte, mode fs.FileMode) error {
+	if err := root.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-
-	path := filepath.Join(dir, "SKILL.md")
 	if info, err := root.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("refusing to replace non-regular file %s", path)
@@ -60,20 +87,18 @@ func installIn(root *os.Root, dir string) error {
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(current, instructions) {
+		if !bytes.Equal(current, data) {
 			return fmt.Errorf("%s already exists with different contents", path)
 		}
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-
-	// Another installer may have created the file since Lstat.
-	file, err := root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	file, err := root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
-	_, writeErr := file.Write(instructions)
+	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return errors.Join(err, root.Remove(path))
 	}
