@@ -174,34 +174,26 @@ func prepareDatabase(db *sql.DB, created bool) error {
 
 func ignoreDatabase(dir string) error {
 	path := filepath.Join(dir, ".gitignore")
-	const rules = "/ekko.db\n/ekko.db-*\n"
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return os.WriteFile(path, []byte(rules), 0o600)
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file", path)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+
+	rules := "/ekko.db\n/ekko.db-*\n"
 	existing := strings.ReplaceAll(string(data), "\r\n", "\n")
-	if strings.Contains("\n"+existing, "\n"+rules) {
+	if strings.Contains("\n"+existing+"\n", "\n"+rules) {
 		return nil
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		rules = "\n" + rules
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		_, err = f.WriteString("\n")
-	}
-	if err == nil {
-		_, err = f.WriteString(rules)
-	}
+	_, err = f.WriteString(rules)
 	return errors.Join(err, f.Close())
 }
