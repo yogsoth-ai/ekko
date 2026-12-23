@@ -227,3 +227,18 @@ footer {
   font: 12px/1.6 var(--mono);
 }
 footer span:last-child { margin-left: auto; }
+#picker {
+  position: absolute;
+  bottom: calc(100% - 35px);
+  z-index: 2;
+  background: #20272f;
+  border: 1px solid #414c58;
+  box-shadow: 0 10px 32px #0007;
+  padding: 6px;
+  width: min(310px, 100%);
+  border-radius: 6px;
+  max-height: min(230px, 42dvh);
+  overflow: auto;
+}
+#picker button { width: 100%; justify-content: space-between; }
+#picker span { overflow: hidden; text-overflow: ellipsis; font: 14px var(--mono); }

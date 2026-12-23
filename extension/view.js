@@ -33,7 +33,7 @@ function render(webview, extensionUri) {
       <div class="bar"><i aria-hidden="true" class="codicon codicon-folder"></i><strong id="project"></strong></div>
       <div class="label">当前会话 <span id="count"></span></div>
       <div id="roster"></div>
-      <small class="guide">点击名字打开原终端</small>
+      <small class="guide">点击名字打开原终端<br>点击 @ 指定收件人</small>
     </aside>
     <div id="canvas">
       <section id="chat" aria-label="聊天">
@@ -50,11 +50,13 @@ function render(webview, extensionUri) {
             <button id="dismiss" aria-label="关闭提示"><i aria-hidden="true" class="codicon codicon-close"></i></button>
           </div>
           <div class="actions">
+            <button id="at">@ 选人</button>
             <small id="hint"></small>
           </div>
+          <div id="picker" role="listbox" aria-label="补全" hidden></div>
           <div class="box">
             <span class="prompt" aria-hidden="true">›</span>
-            <textarea id="draft" rows="2" aria-label="聊天输入" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
+            <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
             <button id="go" class="primary" disabled title="发送 (Enter)" aria-label="发送">
               <i aria-hidden="true" class="codicon codicon-arrow-right"></i>
             </button>

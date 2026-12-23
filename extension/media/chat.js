@@ -83,6 +83,9 @@
       native.append(icon('terminal'))
       actions.append(native)
     }
+    const at = button('@' + name, () => insertMention(name))
+    at.textContent = '@'
+    actions.append(at)
     row.append(actions)
     if (detail) row.append(el('small', detail, 'detail'))
     if (state === 'manual') {
@@ -143,9 +146,68 @@
   let pending
   draft.value = saved.draft || ''
 
+  const picker = $('picker')
+  let choices = []
+  let choice = 0
+
+  function highlight(index) {
+    picker.children[choice]?.setAttribute('aria-selected', 'false')
+    choice = (index + choices.length) % choices.length
+    const active = picker.children[choice]
+    active.setAttribute('aria-selected', 'true')
+    draft.setAttribute('aria-activedescendant', active.id)
+    active.scrollIntoView({ block: 'nearest' })
+  }
+
+  function showChoices(options) {
+    choices = options
+    picker.hidden = !choices.length
+    picker.replaceChildren()
+    draft.removeAttribute('aria-activedescendant')
+    choices.forEach(([label, hint, action], i) => {
+      const item = button(label, action)
+      item.id = 'choice-' + i
+      item.setAttribute('role', 'option')
+      item.tabIndex = -1
+      item.onmousedown = event => event.preventDefault()
+      item.append(el('span', label), el('small', hint))
+      picker.append(item)
+    })
+    if (choices.length) highlight(0)
+  }
+
+  function mentionAtCaret() {
+    const left = draft.value.slice(0, draft.selectionStart)
+    return left.match(/(?:^|[\s,，;；、])(@[\p{L}\p{N}_.-]*)$/u)?.[1] || ''
+  }
+
+  function insertMention(name) {
+    const token = mentionAtCaret()
+    const start = draft.selectionStart - token.length
+    const before = draft.value.slice(0, start)
+    const after = draft.value.slice(draft.selectionEnd)
+    const prefix = /\S$/.test(before) ? ' ' : ''
+    const space = name && !/^\s/.test(after) ? ' ' : ''
+    draft.setRangeText(prefix + '@' + name + space, start, draft.selectionEnd, 'end')
+    draft.focus()
+    draft.dispatchEvent(new Event('input'))
+  }
+
+  function complete() {
+    const token = mentionAtCaret()
+    if (!token || !room) return showChoices([])
+    const options = room.agents
+      .filter(agent => agent.name.toLowerCase().startsWith(token.slice(1).toLowerCase()))
+      .map(agent => ['@' + agent.name, clients[agent.cli] + ' · ' + states[agent.state], () => insertMention(agent.name)])
+    showChoices(options)
+  }
+
+  $('at').onclick = () => insertMention('')
+
   function updateInput() {
     $('go').disabled = !room || !draft.value.trim() || !!pending
-    $('hint').textContent = pending ? '等待频道确认…' : '广播 · 会打断工作中的收件人'
+    const names = new Set(draft.value.match(/@[\p{L}\p{N}_.-]+/gu))
+    $('hint').textContent = pending ? '等待频道确认…' : names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
     vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
   }
 
@@ -177,6 +239,7 @@
   $('dismiss').onclick = () => { $('notice').hidden = true }
 
   function send() {
+    showChoices([])
     draft.focus()
     const body = draft.value.trim()
     if (!room || !body || pending) return
@@ -190,9 +253,22 @@
   draft.oninput = () => {
     pointer = entries.length
     updateInput()
+    complete()
+  }
+  draft.onclick = complete
+  draft.onblur = () => showChoices([])
+  draft.onkeyup = event => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) complete()
   }
   draft.onkeydown = event => {
     if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
+    if (choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
+      event.preventDefault()
+      if (event.key === 'Escape') showChoices([])
+      else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') highlight(choice + (event.key === 'ArrowUp' ? -1 : 1))
+      else if (!event.repeat) choices[choice][2]()
+      return
+    }
     if (event.key === 'Enter') {
       event.preventDefault()
       if (!event.repeat) send()
