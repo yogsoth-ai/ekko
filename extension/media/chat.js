@@ -135,9 +135,94 @@
     return item
   }
 
+  const draft = $('draft')
+  const saved = vscode.getState() || {}
+  const entries = saved.entries || []
+  let pointer = entries.length
+  let scratch = ''
+  let pending
+  draft.value = saved.draft || ''
+
+  function updateInput() {
+    $('go').disabled = !room || !draft.value.trim() || !!pending
+    $('hint').textContent = pending ? '等待频道确认…' : '广播 · 会打断工作中的收件人'
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
+  }
+
+  function remember(text) {
+    if (entries.at(-1) !== text) entries.push(text)
+    if (entries.length > 100) entries.shift()
+    pointer = entries.length
+  }
+
+  function recall(event) {
+    const up = event.key === 'ArrowUp'
+    if (!up && event.key !== 'ArrowDown') return
+    if (draft.selectionStart !== draft.selectionEnd || !entries.length) return
+    if (pointer === entries.length) {
+      if (!up || draft.value.slice(0, draft.selectionStart).includes('\n')) return
+      scratch = draft.value
+    }
+    event.preventDefault()
+    pointer = Math.max(0, Math.min(entries.length, pointer + (up ? -1 : 1)))
+    draft.value = entries[pointer] ?? scratch
+    updateInput()
+  }
+
+  function showError(message) {
+    $('error').textContent = message
+    $('notice').hidden = false
+  }
+
+  $('dismiss').onclick = () => { $('notice').hidden = true }
+
+  function send() {
+    draft.focus()
+    const body = draft.value.trim()
+    if (!room || !body || pending) return
+    $('notice').hidden = true
+    pending = { body, draft: draft.value, after: room.messages.at(-1)?.id || 0 }
+    updateInput()
+    post({ type: 'say', body })
+  }
+
+  $('go').onclick = send
+  draft.oninput = () => {
+    pointer = entries.length
+    updateInput()
+  }
+  draft.onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (!event.repeat) send()
+    } else recall(event)
+  }
+
   window.addEventListener('message', ({ data }) => {
+    if (data.type === 'error') {
+      if (pending && draft.value !== pending.draft) {
+        remember(pending.draft)
+        showError(data.message + ' · 原文已保留在输入历史中')
+      } else showError(data.message)
+      pending = null
+      updateInput()
+      return
+    }
     if (data.type !== 'state') return
+    const first = !room
     room = data
+    if (first) {
+      $('user').textContent = room.user
+      draft.focus()
+    }
+    if (pending && room.messages.some(message => message.id > pending.after &&
+        message.author === room.user && message.body === pending.body)) {
+      remember(pending.draft)
+      if (draft.value === pending.draft) draft.value = ''
+      pending = null
+    }
+    updateInput()
     $('project').textContent = room.project
     $('project').title = room.project
     renderMembers()

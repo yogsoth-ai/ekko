@@ -44,9 +44,29 @@ function render(webview, extensionUri) {
           <div id="log" role="log" aria-live="polite"></div>
           <div id="empty">正在连接项目…</div>
         </div>
+        <div class="compose">
+          <div id="notice" role="alert" hidden>
+            <span id="error"></span>
+            <button id="dismiss" aria-label="关闭提示"><i aria-hidden="true" class="codicon codicon-close"></i></button>
+          </div>
+          <div class="actions">
+            <small id="hint"></small>
+          </div>
+          <div class="box">
+            <span class="prompt" aria-hidden="true">›</span>
+            <textarea id="draft" rows="2" aria-label="聊天输入" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
+            <button id="go" class="primary" disabled title="发送 (Enter)" aria-label="发送">
+              <i aria-hidden="true" class="codicon codicon-arrow-right"></i>
+            </button>
+          </div>
+        </div>
       </section>
     </div>
   </main>
+  <footer>
+    <i class="codicon codicon-account" aria-hidden="true"></i><span id="user"></span>
+    <span>↑ ↓ 输入历史　·　Enter 发送　·　Shift + Enter 换行</span>
+  </footer>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <form>
       <strong id="confirmTitle"></strong>

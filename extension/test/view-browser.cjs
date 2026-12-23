@@ -103,6 +103,11 @@ const room = {
 
 test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000 }, async t => {
   const { run, call, host } = await page(t)
+  const click = selector => run('findElement(' + JSON.stringify(selector) + ').click()')
+  const draft = value => run('document.querySelector("#draft").focus(); document.querySelector("#draft").value = ' +
+    JSON.stringify(value) + '; document.querySelector("#draft").dispatchEvent(new Event("input"))')
+  const key = (key, options) => run('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", ' +
+    JSON.stringify({ key, cancelable: true, bubbles: true, ...options }) + '))')
   assert.deepEqual(await run('errors'), [])
   assert.deepEqual(await run('sent.splice(0)'), [{ type: 'ready' }])
   await host(room)
@@ -135,6 +140,30 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.deepEqual(await run('sent.splice(0)'), [{ type: 'access' }])
     await host({ ...room, fullAccess: true })
     assert.match(await run('findElement("#access").innerText'), /最高权限/)
+  })
+  await t.test('multiline send waits for acknowledgment, recovers drafts and handles IME', async () => {
+    const body = '第一行\n第二行'
+    await draft(body)
+    assert.equal(await key('Enter', { isComposing: true }), true)
+    assert.equal(await key('Enter', { shiftKey: true }), true)
+    assert.deepEqual(await run('sent'), [])
+    await key('Enter')
+    await key('Enter')
+    assert.deepEqual(await run('sent.splice(0)'), [{ type: 'say', body }])
+    await host(room)
+    await host({ type: 'error', message: '未知收件人' })
+    assert.equal(await run('findElement("#draft").value'), body)
+    assert.match(await run('findElement("[role=alert]").textContent'), /未知收件人/)
+    await click('#go')
+    assert.deepEqual(await run('sent.splice(0)'), [{ type: 'say', body }])
+    await host({ ...room, messages: [...room.messages, { ...room.messages[1], id: 13, body }] })
+    assert.equal(await run('findElement("#draft").value'), '')
+    await draft('半截草稿')
+    await key('ArrowUp')
+    assert.equal(await run('findElement("#draft").value'), body)
+    await key('ArrowDown')
+    assert.equal(await run('findElement("#draft").value'), '半截草稿')
+    assert.equal(await run('saved.draft'), '半截草稿')
   })
   assert.deepEqual(await run('errors'), [])
 })

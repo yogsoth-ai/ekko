@@ -182,3 +182,48 @@ dialog {
 dialog::backdrop { background: #0008; }
 dialog form { display: grid; gap: 15px; }
 .buttons { display: flex; justify-content: flex-end; gap: 10px; }
+
+.compose { margin: 0 clamp(12px, 2vw, 28px) 15px; position: relative; }
+.actions, footer, #notice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.actions { flex-wrap: wrap; padding: 6px 0; }
+#notice { color: var(--amber); justify-content: space-between; padding-left: 6px; }
+#error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
+#hint { margin-left: auto; }
+.box {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  background: #1c2229;
+  border: 1px solid #42515b;
+  border-radius: 7px;
+  padding: 10px 11px;
+}
+.box:focus-within { border-color: #598b7c; }
+.prompt { color: var(--mint); font: 23px var(--mono); }
+#draft {
+  flex: 1;
+  resize: none;
+  outline: 0;
+  min-width: 0;
+  font: 14px/1.65 var(--mono);
+  field-sizing: content;
+  padding: 4px 0;
+  min-height: 52px;
+  max-height: min(170px, 30dvh);
+}
+#go { padding: 8px 11px; }
+footer {
+  padding: 3px 15px;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  background: #1d242c;
+  color: #afbdca;
+  font: 12px/1.6 var(--mono);
+}
+footer span:last-child { margin-left: auto; }
