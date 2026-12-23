@@ -244,7 +244,7 @@ footer span:last-child { margin-left: auto; }
 #picker span { overflow: hidden; text-overflow: ellipsis; font: 14px var(--mono); }
 .outline { border: 1px solid #384550; color: #ced8e3; }
 #title { margin-right: auto; }
-#settings label { display: grid; gap: 4px; color: #b6c5d5; font-size: 13px; }
+#settings label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: #b6c5d5; font-size: 13px; }
 #settings input, #settings select, #settings textarea {
   min-width: 0;
   max-width: 100%;
@@ -255,10 +255,86 @@ footer span:last-child { margin-left: auto; }
   color: var(--fg);
 }
 #settings textarea { resize: vertical; }
-.icon-field { display: flex; gap: 12px; align-items: center; }
+.icon-field { display: flex; min-width: 0; gap: 12px; align-items: center; }
 #icon { flex: 1; }
 #sample { display: flex; color: var(--mint); }
 #problem, .member .elevated { color: var(--amber); }
 #older, #latest { color: var(--dim); font-size: 12px; }
 #older { margin: 0 auto 17px; display: flex; }
 #latest { margin-left: auto; flex: none; }
+
+/* Keep the composer usable when an embedded terminal shares a wide window. */
+#chat { container: conversation / inline-size; }
+@container conversation (max-width: 510px) {
+  #feed { padding: 12px; }
+  #chat .bar { height: 40px; padding-inline: 12px; gap: 6px; }
+  .metadata { gap: 5px; }
+  article p, .receipts { margin-left: 0; max-width: 100%; }
+  .compose { margin: 0 9px 8px; }
+  .actions { gap: 0; }
+  .actions button { padding: 4px 6px; }
+  .box { gap: 6px; padding: 7px; }
+  #hint { font-size: 11px; }
+  #go { padding: 7px; }
+}
+@container conversation (max-width: 300px) {
+  #chat .bar small, .prompt { display: none; }
+  .actions { padding: 1px 0 4px; }
+  #hint { line-height: 1.35; }
+  #draft { min-height: 40px; max-height: 20dvh; }
+}
+@media (max-width: 730px) {
+  header { height: 42px; padding-inline: 10px; gap: 6px; }
+  .tab { margin-left: 5px; }
+  #access { padding-inline: 5px; }
+  main { display: flex; flex-direction: column; }
+  aside {
+    flex-direction: row;
+    padding: 5px;
+    gap: 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+    max-height: 26dvh;
+  }
+  aside .bar, .label, .guide, #launch span, #launch small, footer { display: none; }
+  #launch { width: 30px; align-self: center; height: 32px; }
+  #roster { display: flex; gap: 4px; }
+  #roster > small { white-space: nowrap; }
+  .row {
+    flex: none;
+    width: 196px;
+    padding: 0;
+    margin: 0;
+    align-content: center;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .member { gap: 6px; padding: 1px 4px; }
+  .member strong { font-size: 14px; margin: 0; }
+  .member small { line-height: 1.4; }
+  .detail { display: none; }
+  .release { padding: 0 6px; margin-left: 24px; }
+  #canvas { flex: 1; }
+}
+@media (max-width: 360px) {
+  .tab { display: none; }
+  dialog { padding: 14px; }
+  dialog form { gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  .buttons { flex-wrap: wrap; }
+}
+@media (max-height: 440px) {
+  footer, .guide { display: none; }
+  header { height: 35px; }
+  .bar { height: 32px; }
+  #draft { min-height: 30px; max-height: 17dvh; }
+  .compose { margin-bottom: 6px; }
+  #notice { max-height: 32px; }
+  #error { max-height: 32px; }
+}
+@media (max-width: 730px) and (max-height: 510px) {
+  .member small:nth-child(n + 3) { display: none; }
+  aside { max-height: 82px; }
+  .row { align-content: start; }
+  #draft { max-height: 18dvh; }
+}
