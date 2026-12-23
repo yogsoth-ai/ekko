@@ -2,7 +2,10 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { recipients } = require('../history')
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { History, recipients } = require('../history')
 
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
 const vega = { id: 'a', name: 'Vega', icon: 'star-full' }
@@ -32,4 +35,76 @@ test('addresses in code or email are literal text', () => {
   const body = 'hi @Reed. me+dev@example.org `@林`\n```js\n@decorator\n```\n~~~\n@Vega\n~~~'
   assert.deepEqual(recipients(body, owner.id, team), [reed])
   assert.deepEqual(recipients('`@Reed` me@example.com', lin.id, team), [vega, reed])
+})
+
+function project() {
+  const root = mkdtempSync(join(tmpdir(), 'ekko 历史 #'))
+  mkdirSync(join(root, 'channel'))
+  writeFileSync(join(root, 'channel', 'ekko.db'), '')
+  return root
+}
+
+function open(t, root = project()) {
+  let history
+  t.after(() => {
+    history?.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  history = new History(root)
+  return history
+}
+
+test('a project keeps original identities and individual receipts across restarts', t => {
+  const root = project()
+  const first = new History(root)
+  const sender = { ...vega }
+  const target = { ...reed }
+  const body = '@Reed @林 收到\r\n第二行'
+  let id
+  try {
+    id = first.append(sender, body, [target, lin])
+    sender.name = 'Nova'
+    sender.icon = 'rocket'
+    target.name = 'Willow'
+    first.update(id, target.id, 'failed', '手动接管')
+    first.update(id, lin.id, 'submitted')
+  } finally {
+    first.close()
+  }
+  const reopened = open(t, root)
+  const [{ stamp }] = reopened.page()
+  assert.match(stamp, /^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d$/)
+  assert.ok(Number.isSafeInteger(id))
+  assert.deepEqual(reopened.page(), [{
+    id, stamp, author: 'Vega', icon: 'star-full', body,
+    deliveries: [
+      { name: 'Reed', status: 'failed', reason: '手动接管' },
+      { name: '林', status: 'submitted', reason: '' },
+    ],
+  }])
+  assert.deepEqual(open(t).page(), [])
+})
+
+test('a broken target snapshot cannot leave a partial message in the channel', t => {
+  const history = open(t)
+  assert.throws(() => history.append(vega, 'test', [lin, { ...reed, id: null }]))
+  assert.deepEqual(history.page(), [])
+  history.append(vega, '@Pthahnix done', [owner])
+  assert.deepEqual(history.page()[0].deliveries, [{ name: 'Pthahnix', status: 'delivered', reason: '' }])
+})
+
+test('paging filters by sender and recipient IDs before applying the cursor and count', t => {
+  const history = open(t)
+  const first = history.append(vega, '@Reed 1', [reed])
+  const second = history.append(reed, '@Pthahnix 2', [owner])
+  const third = history.append(lin, '@Vega 3', [vega])
+  const replacement = { ...reed, id: 'new' }
+  const last = history.append(owner, '4', [vega, lin, replacement])
+  const ids = (...args) => history.page(...args).map(m => m.id)
+  assert.deepEqual(ids(), [first, second, third, last])
+  assert.deepEqual(ids(owner.id, last, 2), [second, third])
+  assert.deepEqual(ids(vega.id, third), [first])
+  assert.deepEqual(ids(reed.id, undefined, 2), [first, second])
+  assert.deepEqual(ids(replacement.id), [last])
+  assert.deepEqual(ids(lin.id, first), [])
 })
