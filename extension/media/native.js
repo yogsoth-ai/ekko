@@ -7,6 +7,29 @@
   const terminal = $('terminal')
   let active
 
+  function theme() {
+    const style = getComputedStyle(document.body)
+    const color = name => style.getPropertyValue('--vscode-' + name).trim()
+    const palette = {
+      background: color('terminal-background') || style.backgroundColor,
+      foreground: color('terminal-foreground') || style.color,
+      cursor: color('terminalCursor-foreground') || style.color
+    }
+    for (const key of ['Black','Red','Green','Yellow','Blue','Magenta','Cyan','White']) {
+      for (const name of [key,'Bright'+key]) {
+        const value = color('terminal-ansi' + name)
+        if (value) palette[name[0].toLowerCase()+name.slice(1)] = value
+      }
+    }
+    return palette
+  }
+  const themeChanges = new MutationObserver(() => {
+    if (active) active.term.options.theme = theme()
+  })
+  for (const target of [document.documentElement, document.body]) {
+    themeChanges.observe(target, { attributes: true, attributeFilter: ['style','class','data-vscode-theme-id'] })
+  }
+
   function hide(notify) {
     if (!active) return
     const { id, term } = active
@@ -33,7 +56,7 @@
     const term = new Terminal({
       cursorBlink: true, scrollback: 1500, fontSize: 14,
       fontFamily: getComputedStyle(document.body).getPropertyValue('--vscode-editor-font-family') || 'Consolas, monospace',
-      theme: { background: '#101317', foreground: '#e2e8ef', cursor: '#81e4c2' }
+      theme: theme()
     })
     const fit = new FitAddon.FitAddon()
     active = { id, term, fit, pasteImage: agent.cli === 'codex' ? '\x16' : '\x1bv' }
