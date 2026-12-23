@@ -1,0 +1,122 @@
+// Run with node --test test/view-browser.cjs. EKKO_BROWSER can point to another Chromium build.
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
+const { existsSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { render } = require('../view')
+
+const browser = process.env.EKKO_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+
+async function page(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ekko-view-'))
+  const html = render({
+    cspSource: "'self'",
+    asWebviewUri: uri => pathToFileURL(uri.path),
+  }, {
+    path: resolve(__dirname, '..').replaceAll('\\', '/'),
+    with: changes => changes,
+  })
+  const file = join(dir, 'view.html')
+  writeFileSync(file, html)
+  const edge = spawn(browser, [
+    '--headless', '--no-first-run', '--disable-background-networking', '--allow-file-access-from-files',
+    '--remote-debugging-port=0', '--user-data-dir=' + join(dir, 'profile'), 'about:blank',
+  ], { windowsHide: true })
+  let socket
+  t.after(async () => {
+    socket?.close()
+    if (edge.exitCode == null) {
+      edge.kill()
+      await once(edge, 'exit')
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
+  })
+  const port = await new Promise((resolve, reject) => {
+    edge.stderr.on('data', data => {
+      const match = String(data).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)
+      if (match) resolve(match[1])
+    })
+    edge.once('error', reject)
+    edge.once('exit', () => reject(Error('Browser exited during startup')))
+  })
+  const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()
+  socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl)
+  await once(socket, 'open')
+  let id = 0
+  function call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const ticket = ++id
+      function receive(event) {
+        const message = JSON.parse(event.data)
+        if (message.id !== ticket) return
+        socket.removeEventListener('message', receive)
+        if (message.error) reject(Error(message.error.message))
+        else resolve(message.result)
+      }
+      socket.addEventListener('message', receive)
+      socket.send(JSON.stringify({ id: ticket, method, params }))
+    })
+  }
+  async function run(expression) {
+    const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception.description)
+    return result.result.value
+  }
+  await call('Page.enable')
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: [
+    'window.sent = []; window.errors = [];',
+    'window.acquireVsCodeApi = () => ({ postMessage: m => sent.push(m), getState: () => window.saved, setState: s => window.saved = s });',
+    'window.addEventListener("error", e => errors.push(e.message));',
+    'window.addEventListener("securitypolicyviolation", e => errors.push(e.violatedDirective));',
+    'window.findElement = selector => document.querySelector(selector);',
+  ].join('\n') })
+  const loaded = new Promise(resolve => socket.addEventListener('message', event => {
+    if (JSON.parse(event.data).method === 'Page.loadEventFired') resolve()
+  }))
+  await call('Page.navigate', { url: pathToFileURL(file).href })
+  await loaded
+  const host = data => run("void dispatchEvent(new MessageEvent('message', {data:" + JSON.stringify(data) + '}))')
+  return { run, call, host }
+}
+
+const room = {
+  type: 'state', project: 'benchmark', user: 'Pthahnix', fullAccess: false,
+  icons: ['terminal', 'beaker', 'database', 'code'],
+  agents: [
+    { id: 'a', name: 'Reed', icon: 'database', cli: 'gemini', state: 'manual', model: 'auto', effort: '不支持' },
+    { id: 'b', name: 'Vega', icon: 'beaker', cli: 'codex', state: 'busy', model: 'custom', effort: 'high' },
+    { id: 'c', name: 'Kiln', icon: 'code', cli: 'claude', state: 'idle', model: 'auto', effort: 'high' },
+  ],
+  messages: [
+    { id: 11, stamp: '2026/12/23 14:03:08', author: 'OldName', icon: 'code', body: '@Reed @Vega\n<img onerror=evil()>', deliveries: [
+      { name: 'Reed', status: 'manual' }, { name: 'Vega', status: 'failed', reason: '打断超时' },
+    ] },
+    { id: 12, stamp: '2026/12/23 14:04:35', author: 'Pthahnix', body: '继续复核', deliveries: [{ name: 'Kiln', status: 'submitted' }] },
+  ],
+}
+
+test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000 }, async t => {
+  const { run, call, host } = await page(t)
+  assert.deepEqual(await run('errors'), [])
+  assert.deepEqual(await run('sent.splice(0)'), [{ type: 'ready' }])
+  await host(room)
+  await t.test('shows frozen names, literal text and receipts for every recipient', async () => {
+    assert.equal(await run('document.querySelectorAll("article").length'), 2)
+    assert.equal(await run('findElement("article p").textContent'), room.messages[0].body)
+    assert.equal(await run('!!findElement("article img")'), false)
+    assert.equal(await run('findElement("article .metadata").textContent'), '2026/12/23 14:03:08OldName')
+    assert.equal(await run('findElement("article .metadata i").classList.contains("codicon-code")'), true)
+    assert.match(await run('findElement("article .receipts").textContent'), /Reed.*手动接管.*未投递.*Vega.*未投递.*打断超时/)
+    assert.equal(await run('findElement("article.me .metadata").textContent'), 'Pthahnix2026/12/23 14:04:35')
+    assert.equal(await run('!!findElement("article.me .metadata i")'), false)
+    assert.equal(await run('findElement("article.me p").getBoundingClientRect().right === findElement("article.me").getBoundingClientRect().right'), true)
+    assert.equal(await run('document.fonts.load("16px codicon").then(fonts => fonts.length > 0)'), true)
+  })
+  assert.deepEqual(await run('errors'), [])
+})
