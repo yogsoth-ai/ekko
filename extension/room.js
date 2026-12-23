@@ -5,6 +5,7 @@ const path = require('node:path')
 const {History, recipients} = require('./history')
 const {icons,launch} = require('./launch')
 const owner = {id:'human', name:'Pthahnix', icon:''}
+const source = sender => (sender.id===owner.id ? 'USER ' : 'PEER ') + sender.name
 const identity = token => createHash('sha256').update(token).digest('hex')
 
 class Room {
@@ -42,11 +43,11 @@ class Room {
     if (!icons.includes(icon)) throw Error('未知图标')
     return {name,icon}
   }
-  spawn(req) {
+  spawn(req, sender) {
     const token = randomBytes(32).toString('hex')
     const id = identity(token)
     const {cli} = req
-    const options = launch(req)
+    const options = launch(req,source(sender))
     const defaults = {codex:'terminal',claude:'code',gemini:'beaker'}
     const profile = this.profile(id,req.name || cli+'-'+id.slice(0,6),req.icon || defaults[cli])
     const a = {id,cli,...profile,...options,fullAccess:true}
@@ -76,7 +77,7 @@ class Room {
         catch (error) { console.warn('Ekko receipt:',id,target.name,error.message) }
         this.changed()
       }
-      try { this.member(target.id).peer.driver.deliver(sender.name,body,notify) }
+      try { this.member(target.id).peer.driver.deliver(source(sender),body,notify) }
       catch (error) { notify('failed',error.message) }
     }
     this.changed()
@@ -92,7 +93,7 @@ class Room {
       case 'history':
         if (req.before!==undefined && !Number.isSafeInteger(req.before)) throw Error('无效的消息编号')
         return {type:'history',messages:this.history.page(actor,req.before)}
-      case 'new': return this.spawn(req)
+      case 'new': return this.spawn(req,sender)
       case 'say': return this.say(sender,req.body)
       case 'edit': case 'term': case 'release': case 'close': break
       default: throw Error('未知操作')

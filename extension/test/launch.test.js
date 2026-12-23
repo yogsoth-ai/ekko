@@ -14,6 +14,7 @@ test('select the real CLI, never a user-provided shell, and pass the initial pro
     assert(args.includes('custom-v1'))
     assert(args.at(-1).endsWith(prompt))
     assert(args.at(-1).includes('ekko-chat'))
+    assert.match(args.at(-1),/\[Ekko · USER Pthahnix\]/)
     assert.equal(effort,cli==='gemini'?'auto':'high')
     if (cli==='gemini') assert.equal(args.at(-2),'-i')
     if (cli==='codex') assert(args.includes('model_reasoning_effort="high"'))

@@ -18,7 +18,7 @@ test('a subprocess can start a peer, send, rename and close, never impersonate t
   const peers=[]
   const room=new Room(root,(a,env,changed,exit)=>{
     const received=[]
-    const driver={state:'idle',deliver:(name,body,report)=>{received.push(body);report('submitted')}}
+    const driver={state:'idle',deliver:(source,body,report)=>{received.push([source,body]);report('submitted')}}
     peers.push({env,received})
     return {driver,close:exit,dispose:exit,rename(){}}
   })
@@ -32,7 +32,8 @@ test('a subprocess can start a peer, send, rename and close, never impersonate t
   assert.notEqual(a.id,b.id)
   assert.equal((await call('members')).members.length,2)
   await call('say','@Second 你好')
-  assert.deepEqual(peers[1].received,['@Second 你好'])
+  await request({type:'say',actor:'human',role:'USER',name:'Pthahnix',body:'@Second test'},env)
+  assert.deepEqual(peers[1].received,[['PEER First','@Second 你好'],['PEER First','@Second test']])
   assert.equal((await call('edit','Second','--name','Alt')).id,b.id)
   await assert.rejects(request({type:'release',id:b.id},env))
   await assert.rejects(run(['members'],{...env,EKKO_SESSION:'human'}))
