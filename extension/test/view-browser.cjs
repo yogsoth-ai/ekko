@@ -188,6 +188,18 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.equal(await run('findElement("#draft").value'), '半截草稿')
     assert.equal(await run('saved.draft'), '半截草稿')
   })
+  await t.test('warns about broadcasts for email addresses and code samples', async () => {
+    for (const text of ['联系 name@example.com', '`@Vega`', '~~~\n@Vega\n~~~']) {
+      await draft(text)
+      assert.match(await run('findElement("#hint").innerText'), /广播/)
+    }
+    await draft('@Vega @Vega @Reed 复核')
+    assert.match(await run('findElement("#hint").innerText'), /定向 · 2 位/)
+    for (const text of ['＠Reed 复核', '@unknown 复核']) {
+      await draft(text)
+      assert.match(await run('findElement("#hint").innerText'), /核对/)
+    }
+  })
   await t.test('selects recipients with arrows, Tab and roster without dropping surrounding text', async () => {
     await draft('@')
     await key('ArrowDown')
