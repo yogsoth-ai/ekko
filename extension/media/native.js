@@ -6,7 +6,6 @@
   const pane = $('native')
   const terminal = $('terminal')
   let active
-  let altV = false
 
   function theme() {
     const style = getComputedStyle(document.body)
@@ -63,6 +62,12 @@
     active = { id, term, fit, pasteImage: agent.cli === 'codex' ? '\x16' : '\x1bv' }
     term.loadAddon(fit)
     term.open(terminal)
+    // Let Chromium produce one paste event with either text or an image.
+    term.attachCustomKeyEventHandler(event => {
+      if (!event.ctrlKey || event.altKey || event.metaKey) return true
+      const key = event.key?.toLowerCase()
+      return key !== 'v' && !(key === 'c' && term.hasSelection())
+    })
     fit.fit()
     post({ type: 'openNative', id, cols: term.cols, rows: term.rows })
     term.onResize(({ cols, rows }) => {
@@ -82,8 +87,6 @@
   $('showOriginal').onclick = () => {
     if (active) post({ type: 'term', id: active.id })
   }
-
-  const resetPasteKey = event => { if (event.key.toLowerCase() === 'v') altV = false }
 
   function notice(message, target) {
     const inForm = target === $('prompt')
@@ -133,16 +136,12 @@
     })
     target.addEventListener('keydown', event => {
       if (event.isComposing || !event.altKey || event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== 'v') return
-      if (native && event.target===terminal && !altV) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
-      if (native) { if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage }) }
-      else post({ type: 'clipboard', destination })
+      if (!native) post({ type: 'clipboard', destination })
+      else if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage })
     }, true)
-    target.addEventListener('keyup', resetPasteKey, true)
-    target.addEventListener('blur', resetPasteKey, true)
-    target.addEventListener('keydown', event => {if (event.altKey&&event.key.toLowerCase()==='v') altV=true}, true)
     target.addEventListener('paste', event => {
       const image = Array.from(event.clipboardData.files).find(file => file.type === 'image/png')
       if (!image) return
