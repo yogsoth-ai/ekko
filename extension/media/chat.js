@@ -41,7 +41,7 @@
     return node
   }
 
-  function confirmAction(type, agent) {
+  function confirmAction(type, agent, command = '') {
     const release = type === 'release'
     const action = release ? '交还终端' : '关闭会话'
     $('confirmTitle').textContent = action + ' · ' + agent.name
@@ -52,6 +52,7 @@
     $('confirm').querySelector('form').onsubmit = event => {
       event.preventDefault()
       $('confirm').close()
+      consume(command)
       post({ type, id: agent.id })
     }
     $('confirm').showModal()
@@ -67,12 +68,14 @@
     open.className = 'member'
     const info = el('span')
     const label = clients[cli] + ' · ' + states[state]
-    const specs = [model, effort].filter(Boolean).join(' · ')
-    const details = [label, specs, detail].filter(Boolean)
+    const specs = [model, effort === 'auto' && cli === 'gemini' ? '推理自动' : effort].filter(Boolean).join(' · ')
+    const access = agent.fullAccess ? '最高权限' : '默认权限'
+    const details = [label, specs, access, detail].filter(Boolean)
     open.title = [open.title, ...details].join('\n')
     open.setAttribute('aria-label', [name, ...details, '打开原终端'].join('，'))
     info.append(el('strong', name), el('small', label, state))
     if (specs) info.append(el('small', specs))
+    if (state !== 'external') info.append(el('small', access, agent.fullAccess ? 'elevated' : ''))
     open.append(icon(agent.icon), info)
     row.append(open)
     const actions = el('div', '', 'tools')
@@ -101,6 +104,7 @@
     const { agents, fullAccess } = room
     $('count').textContent = agents.length + ' 个'
     $('access').disabled = false
+    $('launch').disabled = false
     $('access').setAttribute('aria-pressed', String(fullAccess))
     $('access').replaceChildren(icon(fullAccess ? 'unlock' : 'lock'), fullAccess ? '新会话 · 最高权限' : '新会话 · 默认权限')
     const list = $('roster')
@@ -145,6 +149,157 @@
   let scratch = ''
   let pending
   draft.value = saved.draft || ''
+
+  const panel = $('panel')
+  let editing
+  let submitted
+  let invokingCommand = ''
+
+  function showOptions() {
+    const cli = $('cli').value
+    const model = { codex: '默认配置', claude: 'opus', gemini: 'auto' }[cli]
+    $('model').placeholder = '默认 · ' + model
+    const effort = cli === 'gemini' ? '推理强度由 CLI 自动决定' : '推理强度 high'
+    $('info').textContent = editing ? '修改名称和图标后，历史消息会保留原身份。'
+      : (room.fullAccess ? '最高权限' : '默认权限') + ' · ' + effort
+  }
+
+  function previewIcon() {
+    const value = $('icon').value
+    $('sample').replaceChildren(icon(room.icons.includes(value) ? value : 'question'))
+  }
+
+  function settings(agent, cli = 'codex', prompt = '', command = '') {
+    if (!room) return
+    editing = agent
+    invokingCommand = command
+    submitted = null
+    $('settings').reset()
+    $('problem').hidden = true
+    $('save').disabled = false
+    $('title').textContent = agent ? '编辑会话身份' : '启动独立会话'
+    $('save').textContent = agent ? '保存身份' : '启动会话'
+    for (const id of ['cliField', 'modelField', 'promptField']) $(id).hidden = !!agent
+    $('cli').value = agent?.cli || cli
+    let n = 1
+    while (room.agents.some(a => a.name === 'Agent' + n)) n++
+    $('nick').value = agent?.name || 'Agent' + n
+    if (!$('icons').children.length) $('icons').replaceChildren(...room.icons.map(name => new Option(name, name)))
+    $('icon').value = agent?.icon || { codex: 'terminal', claude: 'code', gemini: 'beaker' }[cli]
+    $('prompt').value = prompt
+    showOptions()
+    previewIcon()
+    panel.showModal()
+    $('nick').select()
+  }
+
+  function formError(message) {
+    submitted = null
+    $('save').disabled = false
+    $('problem').textContent = message
+    $('problem').hidden = false
+  }
+
+  $('settings').onsubmit = event => {
+    event.preventDefault()
+    if (submitted) return
+    const name = $('nick').value.trim()
+    const icon = $('icon').value.trim()
+    if (!name) return formError('请输入项目内名称')
+    if (name === room.user || room.agents.some(a => a.id !== editing?.id && a.name === name)) return formError('名字已被占用')
+    if (!room.icons.includes(icon)) return formError('请从终端图标列表中选择')
+    const request = editing ? { type: 'edit', id: editing.id, name, icon }
+      : { type: 'new', cli: $('cli').value, name, icon, model: $('model').value.trim(), prompt: $('prompt').value }
+    if (editing && editing.name === name && editing.icon === icon) return panel.close()
+    $('save').disabled = true
+    $('problem').hidden = true
+    submitted = request
+    post(request)
+  }
+  $('settings').onkeydown = event => {
+    if (event.key === 'Enter' && event.ctrlKey && !event.isComposing) {
+      event.preventDefault()
+      $('settings').requestSubmit()
+    }
+  }
+  $('cancel').onclick = () => panel.close()
+  $('launch').onclick = () => settings()
+  $('icon').oninput = previewIcon
+  $('icon').onfocus = () => $('icon').select()
+  $('cli').onchange = showOptions
+  panel.onclose = () => { submitted = null }
+
+  function updateSettings() {
+    if (!panel.open) return
+    showOptions()
+    if (submitted && room.agents.some(a => a.name === submitted.name && a.icon === submitted.icon &&
+        (submitted.type === 'edit' ? a.id === submitted.id : a.cli === submitted.cli))) {
+      panel.close()
+      consume(invokingCommand)
+      draft.focus()
+    }
+  }
+
+  const commands = {
+    '/new': '启动会话', '/close': '关闭会话', '/edit': '名称和图标',
+    '/term': '打开原终端', '/release': '交还终端',
+  }
+
+  function consume(command) {
+    if (!command || draft.value !== command) return
+    remember(command)
+    draft.value = ''
+    updateInput()
+  }
+
+  function commandAction(op, agent, command) {
+    showChoices([])
+    if (op === '/edit') return settings(agent, undefined, '', command)
+    if (op === '/term') {
+      consume(command)
+      return post({ type: 'term', id: agent.id })
+    }
+    confirmAction(op.slice(1), agent, command)
+  }
+
+  function invoke(command) {
+    const [, op, arg = '', rest = ''] = command.trim().match(/^(\S+)(?:\s+(\S+)(?:\s+([\s\S]*))?)?$/)
+    if (!Object.hasOwn(commands, op)) return showError('未知命令。输入 / 查看可用命令')
+    if (op === '/new') {
+      const cli = arg.toLowerCase() || 'codex'
+      if (!Object.hasOwn(clients, cli)) return showError('请选择 codex、claude 或 gemini')
+      return settings(null, cli, rest, command)
+    }
+    const agent = room.agents.find(a => a.name === arg.replace(/^@/, ''))
+    if (!agent || rest) return showError('请指定一个会话，例如 ' + op + ' @Reed')
+    if (op === '/release' && agent.state !== 'manual') return showError('该终端未被手动接管')
+    commandAction(op, agent, command)
+  }
+
+  function commandChoices(prefix, command) {
+    const options = Object.entries(commands)
+      .filter(([op]) => op.startsWith(prefix))
+      .map(([op, help]) => [op, help, () => {
+        showChoices([])
+        if (op === '/new') return settings(null, 'codex', '', command)
+        agentChoices(op, '', command)
+      }])
+    showChoices(options)
+  }
+
+  function agentChoices(op, prefix, command) {
+    const options = room.agents
+      .filter(a => (op !== '/release' || a.state === 'manual') && a.name.toLowerCase().startsWith(prefix.toLowerCase()))
+      .map(a => ['@' + a.name, commands[op], () => commandAction(op, a, command)])
+    showChoices(options)
+    if (!options.length && !prefix) showError('暂无可操作的会话')
+  }
+
+  $('slash').onclick = () => {
+    if (!room) return
+    draft.focus()
+    commandChoices('/', '')
+  }
 
   const picker = $('picker')
   let choices = []
@@ -194,6 +349,10 @@
   }
 
   function complete() {
+    const text = draft.value
+    if (room && /^\/\w*$/.test(text)) return commandChoices(text, text)
+    const target = text.match(/^(\/(?:close|edit|term|release))\s+@?([^\s@]*)$/)
+    if (room && target) return agentChoices(target[1], target[2], text)
     const token = mentionAtCaret()
     if (!token || !room) return showChoices([])
     const options = room.agents
@@ -208,6 +367,7 @@
     $('go').disabled = !room || !draft.value.trim() || !!pending
     const names = new Set(draft.value.match(/@[\p{L}\p{N}_.-]+/gu))
     $('hint').textContent = pending ? '等待频道确认…' : names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
+    if (draft.value.startsWith('/')) $('hint').textContent = '会话操作'
     vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
   }
 
@@ -244,6 +404,7 @@
     const body = draft.value.trim()
     if (!room || !body || pending) return
     $('notice').hidden = true
+    if (body.startsWith('/')) return invoke(draft.value)
     pending = { body, draft: draft.value, after: room.messages.at(-1)?.id || 0 }
     updateInput()
     post({ type: 'say', body })
@@ -277,6 +438,7 @@
 
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'error') {
+      if (panel.open && submitted) return formError(data.message)
       if (pending && draft.value !== pending.draft) {
         remember(pending.draft)
         showError(data.message + ' · 原文已保留在输入历史中')
@@ -302,6 +464,7 @@
     $('project').textContent = room.project
     $('project').title = room.project
     renderMembers()
+    updateSettings()
     $('channel').textContent = room.project.split(/[\\/]/).filter(Boolean).at(-1)
     $('log').replaceChildren(...room.messages.map(renderMessage))
     $('empty').hidden = room.messages.length > 0

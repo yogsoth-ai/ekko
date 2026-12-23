@@ -31,6 +31,9 @@ function render(webview, extensionUri) {
   <main>
     <aside aria-label="项目成员">
       <div class="bar"><i aria-hidden="true" class="codicon codicon-folder"></i><strong id="project"></strong></div>
+      <button id="launch" class="outline" disabled title="启动 Agent">
+        <i aria-hidden="true" class="codicon codicon-plus"></i><span>启动 Agent</span><small>/new</small>
+      </button>
       <div class="label">当前会话 <span id="count"></span></div>
       <div id="roster"></div>
       <small class="guide">点击名字打开原终端<br>点击 @ 指定收件人</small>
@@ -50,6 +53,7 @@ function render(webview, extensionUri) {
             <button id="dismiss" aria-label="关闭提示"><i aria-hidden="true" class="codicon codicon-close"></i></button>
           </div>
           <div class="actions">
+            <button id="slash">/ 命令</button>
             <button id="at">@ 选人</button>
             <small id="hint"></small>
           </div>
@@ -69,6 +73,35 @@ function render(webview, extensionUri) {
     <i class="codicon codicon-account" aria-hidden="true"></i><span id="user"></span>
     <span>↑ ↓ 输入历史　·　Enter 发送　·　Shift + Enter 换行</span>
   </footer>
+  <dialog id="panel" aria-labelledby="title">
+    <form id="settings" autocomplete="off">
+      <div class="buttons">
+        <strong id="title"></strong>
+        <button id="cancel" type="button" aria-label="取消"><i aria-hidden="true" class="codicon codicon-close"></i></button>
+      </div>
+      <label id="cliField">客户端
+        <select id="cli">
+          <option value="codex">Codex</option>
+          <option value="claude">Claude Code</option>
+          <option value="gemini">Gemini CLI</option>
+        </select>
+      </label>
+      <label>项目内名称<input id="nick" required spellcheck="false" autofocus></label>
+      <label>终端图标
+        <span class="icon-field">
+          <span id="sample"></span><input id="icon" required list="icons" spellcheck="false">
+          <datalist id="icons"></datalist>
+        </span>
+      </label>
+      <label id="modelField">模型<input id="model" spellcheck="false"></label>
+      <label id="promptField">初始任务
+        <textarea id="prompt" rows="4" placeholder="可选。支持多行，Ctrl + Enter 提交"></textarea>
+      </label>
+      <small id="info"></small>
+      <span id="problem" role="alert" hidden></span>
+      <button id="save" type="submit" class="primary"></button>
+    </form>
+  </dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <form>
       <strong id="confirmTitle"></strong>

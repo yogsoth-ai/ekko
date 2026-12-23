@@ -242,3 +242,20 @@ footer span:last-child { margin-left: auto; }
 }
 #picker button { width: 100%; justify-content: space-between; }
 #picker span { overflow: hidden; text-overflow: ellipsis; font: 14px var(--mono); }
+.outline { border: 1px solid #384550; color: #ced8e3; }
+#title { margin-right: auto; }
+#settings label { display: grid; gap: 4px; color: #b6c5d5; font-size: 13px; }
+#settings input, #settings select, #settings textarea {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #39434d;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: #1b222b;
+  color: var(--fg);
+}
+#settings textarea { resize: vertical; }
+.icon-field { display: flex; gap: 12px; align-items: center; }
+#icon { flex: 1; }
+#sample { display: flex; color: var(--mint); }
+#problem, .member .elevated { color: var(--amber); }
