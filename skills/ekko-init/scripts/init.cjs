@@ -70,18 +70,45 @@ function verifyDatabase(file) {
   }
 }
 
-function initialize(root) {
-  const channel = path.join(root, 'channel')
-  fs.mkdirSync(channel, { recursive: true })
-  const file = path.join(channel, 'ekko.db')
-  if (!fs.existsSync(file)) createDatabase(file)
-  verifyDatabase(file)
+function regularFile(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat && (!stat.isFile() || stat.nlink !== 1)) {
+    throw new Error('Expected an unlinked regular file: ' + file)
+  }
+  return Boolean(stat)
+}
 
+function inspectProject(root) {
+  if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('Expected an existing project directory: ' + root)
+  }
+  root = fs.realpathSync.native(root)
+  if (path.parse(root).root === root) throw new Error('Choose a project directory below the drive root')
+  const channel = path.join(root, 'channel')
+  const stat = fs.lstatSync(channel, { throwIfNoEntry: false })
+  if (stat && !stat.isDirectory()) throw new Error('Expected a local directory: ' + channel)
+  const file = path.join(channel, 'ekko.db')
   const ignore = path.join(channel, '.gitignore')
+  regularFile(ignore)
+  const found = regularFile(file)
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    if (regularFile(file + suffix) && !found) throw new Error('Unexpected file: ' + file + suffix)
+  }
+  if (found) verifyDatabase(file)
+  return { channel, file, ignore, found }
+}
+
+function initialize(root) {
+  const { channel, file, ignore, found } = inspectProject(root)
+  if (!fs.existsSync(channel)) fs.mkdirSync(channel)
   const rules = '/ekko.db\n/ekko.db-*\n'
   const old = fs.existsSync(ignore) ? fs.readFileSync(ignore, 'utf8') : ''
   if (!('\n' + old.replaceAll('\r\n', '\n') + '\n').includes('\n' + rules)) {
     fs.appendFileSync(ignore, (old && !old.endsWith('\n') ? '\n' : '') + rules)
+  }
+  if (!found) {
+    createDatabase(file)
+    verifyDatabase(file)
   }
   return file
 }

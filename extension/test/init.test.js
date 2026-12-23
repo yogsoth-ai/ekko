@@ -66,3 +66,27 @@ test('a malformed, foreign or newer database is never adopted or rewritten', t =
   }
   assert.equal(fs.existsSync(ignore), false)
 })
+
+test('initialize rejects invalid roots, linked channels and unsafe project files', t => {
+  const { root, channel, file, ignore } = project(t)
+  const outside = project(t)
+  const missing = path.join(root, 'missing')
+  assert.throws(() => initialize(missing), /directory/i)
+  assert.equal(fs.existsSync(missing), false)
+  fs.writeFileSync(missing, 'file')
+  assert.throws(() => initialize(missing), /directory/i)
+  fs.symlinkSync(outside.root, channel, 'junction')
+  assert.throws(() => initialize(root), /directory/i)
+  assert.deepEqual(fs.readdirSync(outside.root), [])
+  fs.unlinkSync(channel)
+  fs.mkdirSync(channel)
+  for (const target of [file, ignore]) {
+    fs.mkdirSync(target)
+    assert.throws(() => initialize(root), /regular file/i)
+    fs.rmdirSync(target)
+  }
+  fs.writeFileSync(file + '-wal', 'do not overwrite')
+  assert.throws(() => initialize(root), /wal/i)
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(fs.readFileSync(file + '-wal', 'utf8'), 'do not overwrite')
+})
