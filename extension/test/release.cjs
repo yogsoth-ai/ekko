@@ -20,7 +20,7 @@ test('the three release archives work without the checkout or a global Ekko inst
     const file = path.join(folder, name)
     const hash = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
     assert.ok(sums.includes(hash + '  ' + name))
-    execFileSync('tar.exe', ['-xf', file, '-C', tmp], { windowsHide: true })
+    execFileSync(path.join(process.env.SystemRoot,'System32','tar.exe'), ['-xf', file, '-C', tmp], { windowsHide: true })
   }
   const license = fs.readFileSync(path.resolve(__dirname, '../../LICENSE'))
   for (const file of ['ekko-init/LICENSE', 'ekko-chat/LICENSE', 'extension/LICENSE.txt']) {
