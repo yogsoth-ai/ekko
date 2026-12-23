@@ -39,6 +39,7 @@ function composer(cli, text) {
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
   const start = lines.slice(0,end).findLastIndex(line=>cli==='claude' ? /^\s*❯/.test(line) : /^\s*>/.test(line))
   if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
+  if (cli==='gemini' && end===start+1 && prompts.gemini.test(lines[start])) return ''
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>]\s*/, '').trim()
 }
 const compact = s=>s.replace(/\s+/gu,'')
@@ -56,8 +57,10 @@ function paste(text) {
 }
 
 class Driver {
-  constructor(cli, write, changed, timeout = 5000) {
+  constructor(cli, write, changed, {timeout = 5000, initialTask} = {}) {
     this.cli = cli
+    this.lastTask = initialTask
+    this.starting = cli==='claude' && !!initialTask
     this.write = write
     this.changed = changed
     this.timeout = timeout
@@ -88,7 +91,7 @@ class Driver {
   input(data) {
     if (!data || this.ended) return
     this.manual = true
-    this.lastTask = null
+    if (!this.trustMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
     const pending = this.clear()
     this.write(data)
     this.changed()
@@ -111,6 +114,9 @@ class Driver {
     if (this.ended) return
     const before = this.state
     this.frame = frame
+    if (frame==='busy' || frame==='idle') this.starting = false
+    this.trustMenu = this.starting && frame==='blocked' && text.includes('Trust this folder?') &&
+      text.includes('Yes, I trust this folder') && text.includes('enter to confirm')
     const p = this.pending
     if (p && !this.manual) {
       const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))

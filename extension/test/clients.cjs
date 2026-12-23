@@ -49,16 +49,14 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
   fs.writeFileSync(path.join(env.CLAUDE_CONFIG_DIR,'.claude.json'),JSON.stringify({hasCompletedOnboarding:true,theme:'dark',projects:{[cwd]:{hasTrustDialogAccepted:true}}}))
   fs.writeFileSync(path.join(home,'.gemini','trustedFolders.json'),JSON.stringify({[cwd]:'TRUST_FOLDER'}))
   fs.writeFileSync(path.join(home,'.gemini','settings.json'),JSON.stringify({security:{auth:{selectedType:'gemini-api-key'}},general:{enableAutoUpdate:false,enableAutoUpdateNotification:false},privacy:{usageStatisticsEnabled:false}}))
-  if(cli==='codex')args.push('-c','model_provider="fixture"','-c','model_providers.fixture.name="fixture"','-c','model_providers.fixture.base_url="'+url+'/v1"','-c','model_providers.fixture.wire_api="responses"','-c','model_providers.fixture.env_key="OPENAI_API_KEY"','-c','model_reasoning_effort="high"')
-  if(cli==='claude')args.push('--effort','high','--model','opus')
-  if(cli==='gemini')args.push('--model','auto')
+  if(cli==='codex')args.push('-c','model_provider="fixture"','-c','model_providers.fixture.name="fixture"','-c','model_providers.fixture.base_url="'+url+'/v1"','-c','model_providers.fixture.wire_api="responses"','-c','model_providers.fixture.env_key="OPENAI_API_KEY"')
   fs.mkdirSync(path.join(cwd,'channel'))
   fs.writeFileSync(path.join(cwd,'channel','ekko.db'),'')
   let s, lastScreen, exitReason
   const senders={}
   const room=new Room(cwd,(agent,identity,changed,remove)=>{
     if(agent.name==='Receiver') {
-      s=new Session(cli,{file,args,cwd,env:{...env,...identity,EKKO_PIPE:bridge.pipe}},changed)
+      s=new Session(cli,{file,args:[...args,...agent.args],initialTask:agent.args.at(-1),cwd,env:{...env,...identity,EKKO_PIPE:bridge.pipe}},changed)
       s.on('data',()=>{lastScreen=text()})
       s.once('exit',reason=>{exitReason=reason;remove()})
       return {driver:s.driver,dispose:()=>s.dispose()}
@@ -74,14 +72,14 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
     server.close()
     await fs.promises.rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:300})
   })
-  room.dispatch('human',{type:'new',cli,name:'Receiver'})
+  room.dispatch('human',{type:'new',cli,name:'Receiver',prompt:'ekko-fixture-start\nverify seed 17'})
   for(const sender of clients)room.dispatch('human',{type:'new',cli:sender,name:sender})
   const text=()=>{
     if (s.done) return 'exited '+exitReason+' '+lastScreen
     const b=s.screen.buffer.active
     return Array.from({length:s.screen.rows},(_,i)=>b.getLine(b.baseY+i)?.translateToString(true)).join('\n').trimEnd()
   }
-  await until(()=>s.driver.state==='idle'||text().includes('Yes, I trust this folder'),'startup')
+  await until(()=>requests.has('ekko-fixture-start')||text().includes('Yes, I trust this folder'),'startup')
   if(cli==='claude' && text().includes('Yes, I trust this folder')){
     await delay(650)
     if(/❯\s*No, exit/.test(text()))s.input('\x1b[B')
@@ -93,7 +91,7 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
     s.driver.release()
   }
   await delay(1000)
-  await until(()=>s.driver.state==='idle','input')
+  await until(()=>requests.has('ekko-fixture-start') && s.driver.state==='busy','initial prompt')
   const pid=s.pid
   for(const sender of clients){
     const tag='ekko-fixture-'+sender

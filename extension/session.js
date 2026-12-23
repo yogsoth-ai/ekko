@@ -7,14 +7,14 @@ const {SerializeAddon} = require('@xterm/addon-serialize')
 const {Driver,classify,interrupt} = require('./driver')
 
 class Session extends EventEmitter {
-  constructor(cli, {file,args,cwd,env}, changed) {
+  constructor(cli, {file,args,cwd,env,initialTask}, changed) {
     super()
     this.cli=cli
     this.screen=new Terminal({cols:110,rows:32,scrollback:1500,allowProposedApi:true})
     this.serial=new SerializeAddon()
     this.screen.loadAddon(this.serial)
     this.writeId=0
-    this.driver=new Driver(cli,(data,ack)=>this.write(data,ack),changed)
+    this.driver=new Driver(cli,(data,ack)=>this.write(data,ack),changed,{initialTask})
     this.screen.onData(d=>this.write(d))
     this.worker=fork(path.join(__dirname,'pty-worker.js'),[],{
       execPath:process.versions.electron ? require('./launch').nodePath() : process.execPath,

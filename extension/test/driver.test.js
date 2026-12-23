@@ -7,7 +7,7 @@ const idle = {codex:'› Ask Codex to do anything',claude:'❯ ',gemini:'│ >  
 const running = {codex:'• Working (5s • esc to interrupt)',claude:'✶ Working… (esc to interrupt)',gemini:'⠼ Running… (esc to cancel, 4s)'}
 function mock(cli = 'codex', timeout = 1000) {
   const writes = [], events = []
-  const d = new Driver(cli, (s,done) => { writes.push(s); done?.() }, () => {}, timeout)
+  const d = new Driver(cli, (s,done) => { writes.push(s); done?.() }, () => {}, {timeout})
   const deliver = () => d.deliver('A', 'review', (status,reason) => events.push([status,reason]))
   return {d,writes,events,deliver}
 }
@@ -21,6 +21,28 @@ test('trust, non-empty drafts, prompts and unknown screens cannot receive automa
     }
     assert.equal(classify(cli,idle[cli]),'idle')
     assert.equal(classify(cli,running[cli]),'busy')
+  }
+})
+
+test('Claude trust navigation still takes control and preserves an untouched launch task',()=>{
+  const initialTask='review seed 17'
+  for (const key of ['\x1b[B','x']) {
+    const writes=[]
+    const d=new Driver('claude',data=>writes.push(data),()=>{},{initialTask})
+    const trust='Trust this folder?\n❯ No, exit\n Yes, I trust this folder\n enter to confirm · esc to cancel'
+    d.screen(classify('claude',trust),trust)
+    d.deliver('A','skip',()=>{})
+    assert.deepEqual(writes,[])
+    d.input(key)
+    d.input('\r')
+    d.screen('busy')
+    d.deliver('A','skip',()=>{})
+    assert.deepEqual(writes,[key,'\r'])
+    d.release()
+    d.deliver('A','stop',()=>{})
+    d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ auto mode on')
+    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    d.end()
   }
 })
 
@@ -207,6 +229,8 @@ test('Gemini never commits a partial redraw or an obsolete draft between paste a
     d.screen('idle')
     deliver()
     d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] prior\n▀▀▀▀▀▀')
+    d.screen('blocked','▄▄▄▄▄▄\n >   Type your message or @path/to/file\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
+    assert.equal(d.state,'submitting')
     d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
     d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] prior\n▀▀▀▀▀▀')
     await new Promise(resolve=>setTimeout(resolve,100))
@@ -215,5 +239,23 @@ test('Gemini never commits a partial redraw or an obsolete draft between paste a
     await new Promise(resolve=>setTimeout(resolve,100))
     assert.deepEqual(writes.slice(1),complete?['\r']:[])
     d.end()
+  }
+})
+
+test('the first Claude interrupt recognises only an untouched startup task',()=>{
+  const initialTask='Read the skill.\nTask:\nverify seed 17'
+  for (const draft of [initialTask,initialTask+'x','[Pasted text #1 +3 lines]','Allow this tool?',null]) {
+    const writes=[]
+    const driver=new Driver('claude',(data,ack)=>{writes.push(data);ack?.()},()=>{},{initialTask})
+    driver.screen('busy')
+    if (draft===null) {
+      driver.input('x')
+      driver.release()
+    }
+    driver.deliver('Vega','stop',()=>{})
+    driver.screen('blocked','──────\n❯ '+(draft??initialTask)+'\n──────\n  ⏵⏵ auto mode on')
+    driver.screen('idle')
+    assert.deepEqual(writes,draft===initialTask?['\x1b','\x03',paste('[Ekko · Vega] stop')]:draft===null?['x','\x1b']:['\x1b'])
+    driver.end()
   }
 })

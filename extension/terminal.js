@@ -95,7 +95,7 @@ function mount(api,session,profile) {
 function startTerminal(api,extensionRoot,pipe,agent,identity,changed,remove) {
   const {file,prefix}=executable(agent.cli)
   const session=new Session(agent.cli,{file,args:[...prefix,...agent.args],cwd:identity.EKKO_ROOT,
-    env:environment(identity,pipe,extensionRoot)},changed)
+    initialTask:agent.args.at(-1),env:environment(identity,pipe,extensionRoot)},changed)
   try {
     const view=mount(api,session,agent)
     session.once('exit',reason=>{
