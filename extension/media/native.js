@@ -83,13 +83,7 @@
     if (active) post({ type: 'term', id: active.id })
   }
 
-  document.addEventListener('keydown', event => {
-    altV = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === 'v'
-  }, true)
-  document.addEventListener('keyup', event => {
-    if (event.key.toLowerCase() === 'v') altV = false
-  }, true)
-  window.addEventListener('blur', () => { altV = false }, true)
+  const resetPasteKey = event => { if (event.key.toLowerCase() === 'v') altV = false }
 
   function notice(message, target) {
     const inForm = target === $('prompt')
@@ -139,13 +133,16 @@
     })
     target.addEventListener('keydown', event => {
       if (event.isComposing || !event.altKey || event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== 'v') return
-      if (native && !altV) return
+      if (native && event.target===terminal && !altV) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
-      if (!native) post({ type: 'clipboard', destination })
-      else if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage })
+      if (native) { if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage }) }
+      else post({ type: 'clipboard', destination })
     }, true)
+    target.addEventListener('keyup', resetPasteKey, true)
+    target.addEventListener('blur', resetPasteKey, true)
+    target.addEventListener('keydown', event => {if (event.altKey&&event.key.toLowerCase()==='v') altV=true}, true)
     target.addEventListener('paste', event => {
       const image = Array.from(event.clipboardData.files).find(file => file.type === 'image/png')
       if (!image) return
