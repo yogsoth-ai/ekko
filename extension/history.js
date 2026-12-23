@@ -1,5 +1,6 @@
 'use strict'
 
+const { statSync } = require('node:fs')
 const { join } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 
@@ -35,22 +36,55 @@ function recipients(body, senderId, agents) {
   return targets.size ? [...targets.values()] : agents.filter(agent => agent.id !== senderId)
 }
 
+// Empty ekko-init marker files must also open in the Go CLI (internal/chat/database.go).
+const goSchema = `
+  PRAGMA application_id = 0x454b4b4f;
+  PRAGMA user_version = 1;
+  CREATE TABLE agents (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+    seen INTEGER NOT NULL DEFAULT 0, batch TEXT NOT NULL DEFAULT '', snapshot INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE UNIQUE INDEX active_agent_names ON agents(name) WHERE active = 1;
+  CREATE TABLE messages (
+    id INTEGER PRIMARY KEY, author TEXT NOT NULL REFERENCES agents(id),
+    stamp TEXT NOT NULL, body TEXT NOT NULL, receipt TEXT NOT NULL UNIQUE, digest TEXT NOT NULL
+  );
+  CREATE TABLE mentions (
+    target TEXT REFERENCES agents(id), msg INTEGER REFERENCES messages(id), PRIMARY KEY(target, msg)
+  );
+`
+
 class History {
   constructor(root) {
-    this.db = new DatabaseSync(join(root, 'channel', 'ekko.db'))
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS channel_messages (
-        id INTEGER PRIMARY KEY,
-        stamp TEXT NOT NULL DEFAULT (strftime('%Y/%m/%d %H:%M:%S','now','localtime')),
-        sender TEXT NOT NULL, author TEXT NOT NULL, icon TEXT NOT NULL, body TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS channel_deliveries (
-        message INTEGER NOT NULL REFERENCES channel_messages(id),
-        target TEXT NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
-        status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
-        PRIMARY KEY (message, target)
-      );
-    `)
+    const file = join(root, 'channel', 'ekko.db')
+    const empty = statSync(file).size === 0
+    const db = this.db = new DatabaseSync(file)
+    try {
+      db.exec('PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE')
+      const { application_id } = db.prepare('PRAGMA application_id').get()
+      const { user_version } = db.prepare('PRAGMA user_version').get()
+      if (empty && application_id === 0 && user_version === 0) db.exec(goSchema)
+      else if (application_id !== 0x454b4b4f) throw new Error('not an Ekko database')
+      else if (user_version !== 1) throw new Error('unsupported Ekko schema version ' + user_version)
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS channel_messages (
+          id INTEGER PRIMARY KEY,
+          stamp TEXT NOT NULL DEFAULT (strftime('%Y/%m/%d %H:%M:%S','now','localtime')),
+          sender TEXT NOT NULL, author TEXT NOT NULL, icon TEXT NOT NULL, body TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS channel_deliveries (
+          message INTEGER NOT NULL REFERENCES channel_messages(id),
+          target TEXT NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
+          status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (message, target)
+        );
+        COMMIT;
+        PRAGMA journal_mode = WAL;
+      `)
+    } catch (error) {
+      db.close()
+      throw error
+    }
   }
 
   append(author, body, targets) {

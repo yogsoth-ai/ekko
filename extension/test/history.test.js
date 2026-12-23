@@ -2,9 +2,10 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
 const { History, recipients } = require('../history')
 
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
@@ -107,4 +108,36 @@ test('paging filters by sender and recipient IDs before applying the cursor and 
   assert.deepEqual(ids(reed.id, undefined, 2), [first, second])
   assert.deepEqual(ids(replacement.id), [last])
   assert.deepEqual(ids(lin.id, first), [])
+})
+
+test('initializing an empty file keeps the Go v1 protocol operational and separate', t => {
+  const root = project()
+  const history = open(t, root)
+  history.append(vega, '@Reed private', [reed])
+  const db = new DatabaseSync(join(root, 'channel', 'ekko.db'))
+  try {
+    assert.equal(db.prepare('PRAGMA application_id').get().application_id, 0x454b4b4f)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1)
+    db.exec(`
+      INSERT INTO agents(id, name) VALUES ('legacy', 'Old');
+      INSERT INTO messages(author, stamp, body, receipt, digest) VALUES ('legacy','test','hello','r','d');
+    `)
+    assert.deepEqual(db.prepare('SELECT body FROM messages').all().map(row => row.body), ['hello'])
+  } finally {
+    db.close()
+  }
+})
+
+test('foreign and unsupported databases are rejected without changing them', t => {
+  for (const sql of ['CREATE TABLE other(value TEXT)', 'PRAGMA application_id=0x454b4b4f; PRAGMA user_version=2']) {
+    const root = project()
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const file = join(root, 'channel', 'ekko.db')
+    const db = new DatabaseSync(file)
+    db.exec(sql)
+    db.close()
+    const before = readFileSync(file)
+    assert.throws(() => new History(root).close(), /Ekko/)
+    assert.deepEqual(readFileSync(file), before)
+  }
 })
