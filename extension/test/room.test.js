@@ -25,6 +25,20 @@ function project(t) {
   return {room,peers,spawn}
 }
 
+test('both the user and peers always launch with the client full access flag',t=>{
+  const {room,spawn}=project(t)
+  const lead=spawn('Lead')
+  for (const actor of ['human',lead.id]) {
+    for (const [cli,flag] of Object.entries({codex:'--dangerously-bypass-approvals-and-sandbox',claude:'--dangerously-skip-permissions',gemini:'--yolo'})) {
+      const a=room.dispatch(actor,{type:'new',cli,fullAccess:false})
+      assert.equal(a.fullAccess,true)
+      assert.equal(room.member(a.id).args[0],flag)
+    }
+    assert.throws(()=>room.dispatch(actor,{type:'access'}))
+  }
+  assert.ok(room.state().agents.every(a=>a.fullAccess))
+})
+
 test('registered identities are secret-free, project-scoped and stable across a rename',t=>{
   const {room,peers,spawn} = project(t)
   const a = spawn('Vega')

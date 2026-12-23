@@ -22,12 +22,12 @@ function executable(cli, searchPath = process.env.PATH) {
   throw Error('未找到 '+cli+'，请安装官方 CLI 并重启 VS Code')
 }
 
-function launch({cli,model='',prompt=''},fullAccess) {
+function launch({cli,model='',prompt=''}) {
   if (!clients.includes(cli)) throw Error('请选择 Codex、Claude 或 Gemini')
   if (typeof model!=='string'||(model&&!/^[\w][\w.:/+-]{0,120}$/.test(model))) throw Error('模型名无效')
   if (typeof prompt!=='string'||prompt.length>15500||/[\0\x1b]/.test(prompt)) throw Error('初始任务无效或太长')
   const flags = {codex:'--dangerously-bypass-approvals-and-sandbox',claude:'--dangerously-skip-permissions',gemini:'--yolo'}
-  const args = fullAccess ? [flags[cli]] : []
+  const args = [flags[cli]]
   if (cli==='codex') args.push('-c','model_reasoning_effort="high"')
   if (cli==='claude') args.push('--effort','high')
   model ||= {codex:'',claude:'opus',gemini:'auto'}[cli]

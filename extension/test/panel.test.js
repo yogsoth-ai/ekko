@@ -8,7 +8,7 @@ function harness(){
   const sent=[]
   panel.webview={postMessage(msg){sent.push(msg)},onDidReceiveMessage(cb){panel.on('message',cb)}}
   panel.onDidDispose=fn=>panel.on('dispose',fn)
-  const room={root:'D:\\demo',fullAccess:false,dispatch(actor,req){
+  const room={root:'D:\\demo',dispatch(actor,req){
     if(req.type==='history')return {type:'history',messages:[]}
     if(req.type==='bogus')throw Error('bad operation')
     assert.equal(actor,'human')
@@ -26,7 +26,7 @@ function harness(){
     if(!a)throw Error('gone')
     return a
   }
-  const api={window:{showWarningMessage:async()=>undefined}}
+  const api={window:{}}
   const bridge=attachPanel(api,panel,room)
   return {send:async m=>bridge.handle(m),panel,sent,room,a:sessions[0].peer.session,b:sessions[1].peer.session}
 }
@@ -49,13 +49,11 @@ test('embedded terminal follows one id, drops delayed keys and never stores outp
   assert.equal(b.embedded,false)
   assert.equal(b.listenerCount('data'),0)
 })
-test('the owner receives history, explicit mode selection and data errors',async()=>{
-  const {send,sent,room}=harness()
+test('the owner receives history and data errors',async()=>{
+  const {send,sent}=harness()
   await send({type:'ready'})
   await send({type:'history',before:1})
   assert.deepEqual(sent.map(m=>m.type),['state','history'])
-  await send({type:'access'})
-  assert.equal(room.fullAccess,false)
   await send({type:'bogus'})
   assert.equal(sent.at(-1).message,'bad operation')
   await send({type:'drop',paths:['file:///D:/%E4%B8%AD%20x'],destination:'draft'})

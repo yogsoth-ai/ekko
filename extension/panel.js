@@ -61,18 +61,6 @@ function attachPanel(api,panel,room) {
           if(current && current.id===req.id && typeof req.data==='string') current.peer.session.input(req.data)
           return
         case 'pick': case 'drop': case 'image': case 'clipboard': return await attach(req)
-        case 'access': {
-          if(room.fullAccess) room.fullAccess=false
-          else {
-            const yes='启用最高权限'
-            const choice=await api.window.showWarningMessage(
-              '允许此项目中新启动的 Agent 绕过 CLI 审批和沙箱？它们也能启动同权限的同伴。',
-              {modal:true,detail:room.root+' · 已运行的会话保持原有权限。'},yes)
-            if(disposed || room.closed) return
-            room.fullAccess=choice===yes
-          }
-          return refresh()
-        }
         case 'history': return send(room.dispatch('human',req))
         default: room.dispatch('human',req)
       }

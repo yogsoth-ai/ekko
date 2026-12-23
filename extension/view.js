@@ -28,7 +28,9 @@ function render(webview, extensionUri) {
       </svg>ekko
     </span>
     <span class="tab">项目频道</span>
-    <button id="access" title="设置新会话的启动权限" disabled></button>
+    <span id="access" title="Ekko 启动的 Codex 和 Gemini 使用 YOLO，Claude Code 跳过权限确认">
+      <i class="codicon codicon-unlock" aria-hidden="true"></i>最高权限启动
+    </span>
   </header>
   <main>
     <aside aria-label="项目成员">

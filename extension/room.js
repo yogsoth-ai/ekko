@@ -14,7 +14,6 @@ class Room {
     this.changed = changed
     this.agents = new Map()
     this.history = new History(root)
-    this.fullAccess = false
   }
   authenticate(token) {
     if (typeof token !== 'string') throw Error('会话已失效')
@@ -33,7 +32,7 @@ class Room {
     return Array.from(this.agents.values(), a=>this.describe(a))
   }
   state() {
-    return {type:'state',project:path.basename(this.root),user:owner.name,fullAccess:this.fullAccess,
+    return {type:'state',project:path.basename(this.root),user:owner.name,
       agents:this.members(),icons,messages:this.history.page()}
   }
   profile(id, name, icon) {
@@ -47,10 +46,10 @@ class Room {
     const token = randomBytes(32).toString('hex')
     const id = identity(token)
     const {cli} = req
-    const options = launch(req,this.fullAccess)
+    const options = launch(req)
     const defaults = {codex:'terminal',claude:'code',gemini:'beaker'}
     const profile = this.profile(id,req.name || cli+'-'+id.slice(0,6),req.icon || defaults[cli])
-    const a = {id,cli,...profile,...options,fullAccess:this.fullAccess}
+    const a = {id,cli,...profile,...options,fullAccess:true}
     this.agents.set(id,a)
     const remove = ()=>{
       if(this.agents.delete(id)) this.changed()

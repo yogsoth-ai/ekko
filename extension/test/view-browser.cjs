@@ -86,7 +86,7 @@ async function page(t) {
 }
 
 const room = {
-  type: 'state', project: 'benchmark', user: 'Pthahnix', fullAccess: false,
+  type: 'state', project: 'benchmark', user: 'Pthahnix',
   icons: ['terminal', 'beaker', 'database', 'code'],
   agents: [
     { id: 'a', name: 'Reed', icon: 'database', cli: 'gemini', state: 'manual', model: 'auto', effort: '不支持' },
@@ -187,10 +187,9 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.match(await run('findElement("dialog[open]").innerText'), /清空/)
     await run('findElement("dialog[open] [type=submit]").click()')
     assert.deepEqual(await run('sent.splice(0)'), [{ type: 'release', id: 'a' }])
-    await run('findElement("#access").click()')
-    assert.deepEqual(await run('sent.splice(0)'), [{ type: 'access' }])
-    await host({ ...room, fullAccess: true })
+    assert.equal(await run('!!findElement("button#access, #access[aria-pressed]")'), false)
     assert.match(await run('findElement("#access").innerText'), /最高权限/)
+    assert.match(await run('findElement("#roster").innerText'), /Gemini.*YOLO.*Codex.*YOLO.*Claude.*最高权限/s)
   })
   await t.test('multiline send waits for acknowledgment, recovers drafts and handles IME', async () => {
     const body = '第一行\n第二行'
@@ -251,12 +250,15 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     await host({ ...room, messages: [...room.messages, { ...room.messages[1], id: 14, body: '@Kiln @Reed 复核' }] })
   })
   await t.test('creates an independent CLI, edits identity, opens and confirms close by ID', async () => {
-    await host({ ...room, agents: room.agents.map(agent => ({ ...agent, fullAccess: true })) })
-    assert.match(await run('findElement("#roster").innerText'), /最高权限/)
+    await host(room)
     await draft('/')
     assert.match(await run('findElement("#picker").textContent'), /\/new.*\/close.*\/edit.*\/term/)
     await key('Enter')
     assert.equal(await run('findElement("#panel").open'), true)
+    for (const [cli,mode] of [['codex',/YOLO/],['gemini',/YOLO/],['claude',/最高权限/]]) {
+      await run('findElement("#cli").value = "' + cli + '"; findElement("#cli").dispatchEvent(new Event("change"))')
+      assert.match(await run('findElement("#info").textContent'), mode)
+    }
     await run('findElement("#cli").value = "claude"; findElement("#nick").value = "Mira"; findElement("#icon").value = "database"; findElement("#model").value = "opus"; findElement("#prompt").value = "逐一复核\\n报告结果"')
     await click('#save')
     const request = { type: 'new', cli: 'claude', name: 'Mira', model: 'opus', prompt: '逐一复核\n报告结果', icon: 'database' }

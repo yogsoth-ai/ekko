@@ -132,8 +132,7 @@ button:hover, button[aria-selected=true] { background: var(--vscode-list-activeS
 button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--vscode-button-background, var(--mint)); color: var(--vscode-button-foreground, #101d19); font-weight: 600; }
 .primary:hover { background: var(--vscode-button-hoverBackground, #aff4da); color: var(--vscode-button-foreground, #101d19); }
-#access { margin-left: auto; color: var(--dim); font-size: 12px; }
-#access[aria-pressed=true] { color: var(--amber); background: var(--vscode-inputValidation-warningBackground, #30291d); }
+#access { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--amber); font-size: 12px; }
 .label {
   display: flex;
   justify-content: space-between;

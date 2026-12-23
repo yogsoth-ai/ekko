@@ -59,7 +59,7 @@
   }
 
   $('back').onclick = () => $('confirm').close()
-  $('access').onclick = () => post({ type: 'access' })
+  const launchMode = cli => cli === 'claude' ? '最高权限 · bypass' : '最高权限 · YOLO'
 
   function member(agent) {
     const { id, name, cli, state, model, effort, detail } = agent
@@ -69,13 +69,13 @@
     const info = el('span')
     const label = clients[cli] + ' · ' + states[state]
     const specs = [model, effort === 'auto' && cli === 'gemini' ? '推理自动' : effort].filter(Boolean).join(' · ')
-    const access = agent.fullAccess ? '最高权限' : '默认权限'
+    const access = state === 'external' ? '' : launchMode(cli)
     const details = [label, specs, access, detail].filter(Boolean)
     open.title = [open.title, ...details].join('\n')
     open.setAttribute('aria-label', [name, ...details, '打开原终端'].join('，'))
     info.append(el('strong', name), el('small', label, state))
     if (specs) info.append(el('small', specs))
-    if (state !== 'external') info.append(el('small', access, agent.fullAccess ? 'elevated' : ''))
+    if (access) info.append(el('small', access, 'elevated'))
     open.append(icon(agent.icon), info)
     row.append(open)
     const actions = el('div', '', 'tools')
@@ -101,12 +101,9 @@
   }
 
   function renderMembers() {
-    const { agents, fullAccess } = room
+    const { agents } = room
     $('count').textContent = agents.length + ' 个'
-    $('access').disabled = false
     $('launch').disabled = false
-    $('access').setAttribute('aria-pressed', String(fullAccess))
-    $('access').replaceChildren(icon(fullAccess ? 'unlock' : 'lock'), fullAccess ? '新会话 · 最高权限' : '新会话 · 默认权限')
     const list = $('roster')
     const focus = list.contains(document.activeElement) && document.activeElement.getAttribute('aria-label')
     list.replaceChildren(...agents.map(member))
@@ -224,7 +221,7 @@
     $('model').placeholder = '默认 · ' + model
     const effort = cli === 'gemini' ? '推理强度由 CLI 自动决定' : '推理强度 high'
     $('info').textContent = editing ? '修改名称和图标后，历史消息会保留原身份。'
-      : (room.fullAccess ? '最高权限' : '默认权限') + ' · ' + effort
+      : launchMode(cli) + ' · ' + effort
   }
 
   function previewIcon() {

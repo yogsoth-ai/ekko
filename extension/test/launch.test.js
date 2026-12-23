@@ -8,10 +8,9 @@ const path = require('node:path')
 test('select the real CLI, never a user-provided shell, and pass the initial prompt as data', () => {
   for (const [cli,flag] of Object.entries({codex:'--dangerously-bypass-approvals-and-sandbox',claude:'--dangerously-skip-permissions',gemini:'--yolo'})) {
     const prompt = 'hello \n/exit & whoami "$env:Path"'
-    const low = launch({cli,model:'custom-v1',prompt},false)
-    assert(!low.args.includes(flag))
-    const {args,effort} = launch({cli,model:'custom-v1',prompt},true)
-    assert(args.includes(flag))
+    const {args,effort} = launch({cli,model:'custom-v1',prompt})
+    assert.equal(args[0],flag)
+    assert.equal(args.filter(arg=>arg===flag).length,1)
     assert(args.includes('custom-v1'))
     assert(args.at(-1).endsWith(prompt))
     assert(args.at(-1).includes('ekko-chat'))
@@ -19,8 +18,8 @@ test('select the real CLI, never a user-provided shell, and pass the initial pro
     if (cli==='gemini') assert.equal(args.at(-2),'-i')
     if (cli==='codex') assert(args.includes('model_reasoning_effort="high"'))
   }
-  assert.throws(()=>launch({cli:'powershell'},true))
-  assert.throws(()=>launch({cli:'codex',model:'--foo'},true))
+  assert.throws(()=>launch({cli:'powershell'}))
+  assert.throws(()=>launch({cli:'codex',model:'--foo'}))
   assert.deepEqual(clients,['codex','claude','gemini'])
   assert(icons.includes('terminal') && icons.includes('beaker') && icons.length>200)
 })
