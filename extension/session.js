@@ -6,6 +6,10 @@ const {Terminal} = require('@xterm/headless')
 const {SerializeAddon} = require('@xterm/addon-serialize')
 const {Driver,classify,interrupt} = require('./driver')
 
+// VS Code's xterm may answer CLI capability probes before its tab is visible.
+// Match only complete replies. A key or paste in the same chunk must still take over.
+const terminalReplies = /^(?:\x1b(?:\[(?:[IO]|\??\d+;\d+R|[?>][\d;]+c|\?\d+u)|P>\|xterm\.js\([\w.+-]+\)\x1b\\))+$/
+
 class Session extends EventEmitter {
   constructor(cli, {file,args,cwd,env,initialTask}, changed) {
     super()
@@ -69,8 +73,7 @@ class Session extends EventEmitter {
   }
   input(data) {
     if (this.closing || this.done || typeof data!=='string') return
-    // xterm answers device and focus queries separately from typed keys.
-    if (/^\x1b\[(?:[IO]|\??\d+;\d+R|[?>][\d;]+c)$/.test(data)) return
+    if (terminalReplies.test(data)) return
     this.driver.input(data)
   }
   resize(cols,rows) {
