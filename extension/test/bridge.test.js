@@ -1,0 +1,42 @@
+'use strict'
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const {execFile}=require('node:child_process')
+const {promisify}=require('node:util')
+const path=require('node:path')
+const fs=require('node:fs')
+const os=require('node:os')
+const {Room}=require('../room')
+const {listen}=require('../bridge')
+const cli=path.resolve(__dirname,'../../skills/ekko-chat/scripts/ekko.cjs')
+const {run,request}=require(cli)
+
+test('a subprocess can start a peer, send, rename and close, never impersonate the owner',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ekko-bridge-'))
+  fs.mkdirSync(path.join(root,'channel'))
+  fs.writeFileSync(path.join(root,'channel','ekko.db'),'')
+  const peers=[]
+  const room=new Room(root,(a,env,changed,exit)=>{
+    const received=[]
+    const driver={state:'idle',deliver:(name,body,report)=>{received.push(body);report('submitted')}}
+    peers.push({env,received})
+    return {driver,close:exit,dispose:exit,rename(){}}
+  })
+  const bridge=await listen(room)
+  t.after(()=>{bridge.close();room.dispose();fs.rmSync(root,{recursive:true,force:true})})
+  await assert.rejects(listen(room))
+  const a=room.dispatch('human',{type:'new',name:'First',cli:'codex'})
+  const env={...process.env,...peers[0].env,EKKO_PIPE:bridge.pipe}
+  const call=async (...args)=>JSON.parse((await promisify(execFile)(process.execPath,[cli,...args],{env,windowsHide:true})).stdout)
+  const b=await call('new','gemini','--name','Second','--prompt','test')
+  assert.notEqual(a.id,b.id)
+  assert.equal((await call('members')).members.length,2)
+  await call('say','@Second 你好')
+  assert.deepEqual(peers[1].received,['@Second 你好'])
+  assert.equal((await call('edit','Second','--name','Alt')).id,b.id)
+  await assert.rejects(request({type:'release',id:b.id},env))
+  await assert.rejects(run(['members'],{...env,EKKO_SESSION:'human'}))
+  assert.equal((await call('close','Alt')).ok,true)
+  await call('close','self')
+  await assert.rejects(run(['members'],env))
+})
