@@ -426,11 +426,37 @@
 
   $('at').onclick = () => insertMention('')
 
+  // Mirror History's addressing rules so code samples and email addresses still warn about broadcast.
+  function deliveryHint(body) {
+    if (pending) return '等待频道确认…'
+    if (body.trimStart().startsWith('/')) return '会话操作'
+    let fence = ''
+    const names = new Set()
+    for (const line of body.split('\n')) {
+      const marker = line.trimStart().match(/^`{3,}|^~{3,}/)?.[0]
+      if (fence) {
+        if (marker?.startsWith(fence)) fence = ''
+        continue
+      }
+      if (marker) {
+        fence = marker
+        continue
+      }
+      const prose = line
+        .replace(/(`+)[^`]*\1/g, ' ')
+        .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[\w-]+/g, ' ')
+      for (const [token] of prose.matchAll(/[@＠][^\s,;:!?()\[\]{}<>，。；：！？（）【】、‘’“”"'`]*/gu)) {
+        const name = token.slice(1).replace(/\.+$/, '')
+        if (token[0] !== '@' || !room?.agents.some(agent => agent.name === name)) return '请核对收件人'
+        names.add(name)
+      }
+    }
+    return names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
+  }
+
   function updateInput() {
     $('go').disabled = !room || !draft.value.trim() || !!pending
-    const names = new Set(draft.value.match(/@[\p{L}\p{N}_.-]+/gu))
-    $('hint').textContent = pending ? '等待频道确认…' : names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
-    if (draft.value.startsWith('/')) $('hint').textContent = '会话操作'
+    $('hint').textContent = deliveryHint(draft.value)
     vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
   }
 
