@@ -127,9 +127,11 @@ flowchart LR
 
 | 入口 | 已验证的行为 |
 | --- | --- |
-| [真实客户端](../extension/test/clients.cjs) | Codex 0.178.0、Claude Code 2.1.357、Gemini CLI 0.74.1 各自接收启动任务。三种登记身份通过 ekko-chat 发送，九种组合全部由真实接收端提交到本地 HTTP 服务，连续打断保持进程 ID。未调用付费模型。 |
+| [真实客户端](../extension/test/clients.cjs) | Codex 0.178.0、Claude Code 2.1.357、Gemini CLI 0.74.1 各自接收启动任务。三种登记身份通过 ekko-chat 发送，用户通过频道发送，12 种组合全部由真实接收端提交到本地 HTTP 服务。连续打断保持进程 ID，另核对 Claude Code 每次请求中只有当轮任务。该测试使用本地服务。 |
 | [十个终端](../extension/test/swarm.cjs) | 十个独立 ConPTY 进程运行模拟客户端，覆盖自主扩充、广播、人工拒收、交还不补发、发起者退出后同伴继续运行。 |
 | [频道交互](../extension/test/view-browser.cjs) | Chromium 验证多行输入、中文输入法事件、命令和点名补全、路径拖放、剪贴板事件分发、主题切换以及 250 到 1300 像素窗口。 |
 | [隔离安装](../extension/test/release.cjs) 与 [桌面测试](../extension/test/desktop.cjs) | Windows x64，Node.js 26.15.0，VS Code CLI 1.151.0 安装及重复初始化，独立 VS Code Insiders 1.152.0 打开频道。用测试 CLI 验证两处终端、人工接管、换图标和关闭。 |
+
+在 Windows 的 VS Code 1.151 中，点击成员名或用 `/term @名字` 打开原生终端，直接把目录拖到该终端的输入区。测试用 CDP 模拟外部目录拖放，带中文和空格的完整路径进入 Codex 草稿，终端切换到人工接管，频道没有新增消息。内嵌终端位于 Webview 中。工作台可能拦截普通拖放，按住 Shift 可让拖放事件进入内嵌终端。系统未提供完整路径时，需在弹出的选择器中确认目录。
 
 终端识别依赖当前 CLI 的可见布局。提示被截断、存在未知草稿或无法确认输入状态时，自动投递会暂停。应用快捷键、实际剪贴板读取和模型识图能力仍取决于本机环境。频道里的图片是项目本地 PNG 引用，单会话内嵌终端才转交原生图片快捷键。
