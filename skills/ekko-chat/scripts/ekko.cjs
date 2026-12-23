@@ -4,7 +4,7 @@ const net=require('node:net')
 const fs=require('node:fs')
 const {createHash}=require('node:crypto')
 function request(payload, env=process.env) {
-  if (!env.EKKO_PIPE || !env.EKKO_SESSION) throw Error('Run in an Ekko terminal, or use join from an open workspace')
+  if (!env.EKKO_PIPE || !env.EKKO_SESSION) throw Error('Run inside an Ekko terminal. Open Ekko: Open Channel and start one with /new.')
   return new Promise((resolve,reject)=>{
     const socket = net.createConnection(env.EKKO_PIPE)
     socket.setEncoding('utf8')
