@@ -12,7 +12,7 @@ import (
 	"github.com/yogsoth-ai/ekko/internal/skill"
 )
 
-//go:embed skills/ekko/SKILL.md skills/ekko/agents skills/ekko/references skills/ekko/scripts/ekko-init skills/ekko/scripts/ekko-init.cmd LICENSE
+//go:embed skills/ekko/SKILL.md skills/ekko/agents skills/ekko/references skills/ekko/scripts/ekko-init skills/ekko/scripts/ekko-init.cmd skills/ekko/scripts/ekko-init.ps1 LICENSE
 var resources embed.FS
 
 func main() {

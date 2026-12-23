@@ -38,6 +38,9 @@ func build(args []string) error {
 		launcher += ".cmd"
 	}
 	files := []string{"SKILL.md", "agents/openai.yaml", "references/setup.md", "references/messages.md", "scripts/" + launcher, "LICENSE"}
+	if target == "windows" {
+		files = append(files, "scripts/ekko-init.ps1")
+	}
 	for _, relative := range files {
 		src := filepath.Join("skills", "ekko", relative)
 		if relative == "LICENSE" {
