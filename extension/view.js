@@ -57,6 +57,9 @@ function render(webview, extensionUri) {
           <div class="actions">
             <button id="slash">/ 命令</button>
             <button id="at">@ 选人</button>
+            <button id="pickFile" title="插入文件路径" aria-label="插入文件路径"><i aria-hidden="true" class="codicon codicon-file"></i></button>
+            <button id="pickFolder" title="插入目录路径" aria-label="插入目录路径"><i aria-hidden="true" class="codicon codicon-folder-opened"></i></button>
+            <button id="pasteImage" title="粘贴剪贴板图片 (Alt+V)" aria-label="粘贴剪贴板图片"><i aria-hidden="true" class="codicon codicon-file-media"></i></button>
             <small id="hint"></small>
           </div>
           <div id="picker" role="listbox" aria-label="补全" hidden></div>
