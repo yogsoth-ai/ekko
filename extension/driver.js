@@ -7,14 +7,23 @@ const prompts = {
   claude: /^\s*❯\s*(?:Try ["“].*["”])?\s*$/i,
   gemini: /^[\s│┃]*[>❯*]\s*(?:Type your message.*)?[\s│┃]*$/i
 }
-const approval = /trust (?:the files|this |folder)|do you trust|allow this|enter to (?:confirm|select)|select an option|yes, proceed|(?:would you like|do you want) to (?:run|allow|proceed)|permission required|sign in to|waiting for (?:your )?approval|^\s*(?:[❯›>]\s*)?\d+[.)]\s*(?:approve|deny|allow|reject|yes|no)\b/im
+const approval = /trust (?:the files|this |folder)|do you trust|allow (?:this|execution)|enter to (?:confirm|select)|select an option|yes, proceed|(?:would you like|do you want) to (?:run|allow|proceed)|permission required|sign in to|waiting for (?:your )?approval|^\s*(?:[❯›>]\s*)?\d+[.)]\s*(?:approve|deny|allow|reject|yes|no)\b/im
 const busy = /\besc(?:ape)? (?:to )?(?:interrupt|cancel|stop)\b/i
+
+function geminiBox(rows, i, end=i+1) {
+  if (!rows[end+1]?.includes('/model')) return false
+  const top=rows[i-1]?.trim(), bottom=rows[end]?.trim()
+  return (/^▄{3,}/.test(top) && /^▀{3,}/.test(bottom)) ||
+    (/^─{3,}$/.test(top) && top===bottom)
+}
 
 function geminiPrompt(rows, i, end=i+1) {
   if (/^[\s│┃]*[>❯]/.test(rows[i])) return true
+  if (!/^\s*\*/.test(rows[i]) || !geminiBox(rows,i,end)) return false
+  // The thin VS Code layout can put a shortcut hint below the mode label.
   const mode=rows[i-2]?.trim() || rows[i-3]?.trim()
-  return /^\s*\*/.test(rows[i]) && /^YOLO\b/.test(mode) &&
-    /^\s*▄{3,}/.test(rows[i-1]) && /^\s*▀{3,}/.test(rows[end]) && rows[end+1]?.includes('/model')
+  return /^YOLO\b/.test(mode) ||
+    (/^\s*─{3,}/.test(rows[i-1]) && /^\s*YOLO\b/.test(rows[i-4]) && !rows[i-3]?.trim())
 }
 
 function classify(cli, text, cursor) {
@@ -27,8 +36,7 @@ function classify(cli, text, cursor) {
   // Gemini may park the cursor in the footer after redrawing a cancelled request.
   if (cursor !== undefined && cli === 'codex' && cursor !== index) return 'blocked'
   if (cursor !== undefined && cli === 'gemini' && cursor !== index &&
-      !(cursor===rows.length-1 && /^▄{3,}/.test(rows[index-1]?.trim()) &&
-        /^▀{3,}/.test(rows[index+1]?.trim()) && rows[index+2]?.includes('/model'))) return 'blocked'
+      !(cursor===rows.length-1 && geminiBox(rows,index))) return 'blocked'
   if (cli === 'claude' && cursor !== undefined && !/^[─━]{3,}/.test(rows[index+1]?.trim() || '')) return 'blocked'
   if (tail.some(line=>busy.test(line))) return 'busy'
   return 'idle'
@@ -40,7 +48,7 @@ function interrupt() {
 
 function composer(cli, text) {
   const lines = text.trimEnd().split(/\r?\n/)
-  const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*▀{3,}/
+  const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*[▀─]{3,}/
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return

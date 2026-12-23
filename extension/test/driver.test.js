@@ -278,6 +278,23 @@ test('Gemini YOLO only recognizes a star in the active input box and confirms th
   d.end()
 })
 
+test('Gemini accepts the thin YOLO box in VS Code, keeping approvals and drafts blocked',async()=>{
+  const box=value=>' YOLO Ctrl+Y\n\n ? for shortcuts\n──────\n * '+value+'\n──────\n workspace /model\n demo Auto'
+  const idle=box('Type your message or @path/to/file')
+  assert.equal(classify('gemini',idle,4),'idle')
+  assert.equal(classify('gemini',idle,7),'idle')
+  assert.equal(classify('gemini',idle.replace('YOLO','?'),4),'blocked')
+  assert.equal(classify('gemini',box('work in progress'),4),'blocked')
+  assert.equal(classify('gemini','Allow execution of Shell?\n'+idle,5),'blocked')
+  const {d,deliver,writes}=mock('gemini')
+  d.screen('idle',idle)
+  deliver()
+  d.screen('blocked',box('[Ekko · A] review'))
+  await new Promise(resolve=>setTimeout(resolve,100))
+  assert.deepEqual(writes,['\x1b[200~[Ekko · A] review\x1b[201~','\r'])
+  d.end()
+})
+
 test('Gemini redraws its history before the active composer on cancellation',()=>{
   const {d,writes,deliver}=mock('gemini')
   d.screen('busy')
