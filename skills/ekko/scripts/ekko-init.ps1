@@ -1,5 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$jsonRequested = $args -ccontains '--json'
+trap {
+    if ($jsonRequested) {
+        [Console]::Out.WriteLine((@{error = $_.Exception.Message} | ConvertTo-Json -Compress))
+    } else {
+        [Console]::Error.WriteLine($_.Exception.Message)
+    }
+    exit 1
+}
 $root = $env:EKKO_ROOT
 $flags = @()
 for ($i = 0; $i -lt $args.Count; $i++) {

@@ -2,6 +2,26 @@
 set -eu
 umask 077
 
+# Keep diagnostics on stderr. Only emit fixed strings as JSON.
+json=
+for arg do
+    if [ "$arg" = --json ]; then json=--json; fi
+done
+bootstrap_error='Ekko bootstrap failed. See stderr for details.'
+finish() {
+    status=$?
+    if [ "$status" -ne 0 ] && [ -n "$json" ] && [ -n "$bootstrap_error" ]; then
+        printf '{"error":"%s"}\n' "$bootstrap_error"
+    fi
+    if [ -n "$stage" ]; then
+        rm -f "$stage/release.zip" "$stage/ekko"
+        rmdir "$stage"
+    fi
+    exit "$status"
+}
+stage=
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
 fail() { echo "ekko-init: $*" >&2; exit 1; }
 digest() {
     if command -v sha256sum >/dev/null; then
@@ -13,10 +33,9 @@ digest() {
 }
 
 root=${EKKO_ROOT:-.}
-json=
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --json) json=--json ;;
+        --json) : ;;
         --root)
             shift
             [ -n "${1:-}" ] || fail 'Expected a path after --root'
@@ -29,6 +48,8 @@ case "$root" in
     /*) ;;
     *) root=$PWD/$root ;;
 esac
+mkdir -p "$root"
+root=$(cd -P "$root" && pwd -P)
 channel=$root/channel
 program=$channel/ekko
 ignore=$channel/.gitignore
@@ -67,8 +88,6 @@ fi
 
 if [ ! -f "$program" ]; then
     stage=$(mktemp -d "$channel/.ekko-XXXXXXXX")
-    trap 'rm -f "$stage/release.zip" "$stage/ekko"; rmdir "$stage"' EXIT
-    trap 'exit 1' HUP INT TERM
     if [ -f "$bundle" ]; then
         cp "$bundle" "$stage/ekko"
     else
@@ -77,12 +96,17 @@ if [ ! -f "$program" ]; then
         [ "$(digest "$stage/release.zip")" = "$zip_hash" ] || fail 'Release SHA256 mismatch'
         unzip -p "$stage/release.zip" ekko/scripts/ekko > "$stage/ekko"
     fi
-    [ "$(digest "$stage/ekko")" = "$expected" ] || fail 'Binary SHA256 mismatch'
+    bootstrap_error="Binary SHA256 mismatch"
+    [ "$(digest "$stage/ekko")" = "$expected" ] || fail "$bootstrap_error"
+    bootstrap_error="Could not install Ekko"
     chmod 700 "$stage/ekko"
     ln "$stage/ekko" "$program"
 fi
+bootstrap_error='Binary SHA256 mismatch'
 [ "$(digest "$program")" = "$expected" ] || fail "SHA256 mismatch at $program"
+bootstrap_error='Could not update channel/.gitignore'
 if [ ! -f "$ignore" ] || ! grep -Fxq '/ekko' "$ignore"; then
     printf '\n/ekko\n' >> "$ignore"
 fi
+bootstrap_error=
 "$program" $json --root "$root" init

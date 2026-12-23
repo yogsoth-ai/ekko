@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +57,7 @@ func TestProjectLauncher(t *testing.T) {
 			cmd = exec.Command("cmd.exe", append([]string{"/d", "/c", "call", filepath.Join(scripts, launcher)}, args...)...)
 		}
 		cmd.Dir = cwd
-		return cmd.CombinedOutput()
+		return cmd.Output()
 	}
 	initProject := func(args ...string) {
 		t.Helper()
@@ -94,10 +95,26 @@ func TestProjectLauncher(t *testing.T) {
 	if out, err := exec.Command(local, "members").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("Vega")) {
 		t.Fatalf("lost history: %v %s", err, out)
 	}
+	if runtime.GOOS != "windows" {
+		target := filepath.Join(project, "child")
+		if err := os.Mkdir(target, 0755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(cwd, "link")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		initProject("--root", link+"/..", "--json")
+		if _, err := os.Stat(filepath.Join(cwd, "channel")); !os.IsNotExist(err) {
+			t.Fatal("initialized a different project through symlink")
+		}
+	}
 	if err := os.WriteFile(local, []byte("unrecognized"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run("--json"); err == nil || !bytes.Contains(bytes.ToLower(out), []byte("mismatch")) {
+	out, err := run("--json")
+	var failure struct{ Error string }
+	if err == nil || json.Unmarshal(out, &failure) != nil || !strings.Contains(strings.ToLower(failure.Error), "mismatch") {
 		t.Fatalf("expected mismatch: %v %s", err, out)
 	}
 	if data, err := os.ReadFile(local); err != nil || string(data) != "unrecognized" {
