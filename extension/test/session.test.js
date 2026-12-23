@@ -14,10 +14,14 @@ test('two displays can drive one real TTY, human typing wins, and exit removes t
   const script = [
     'process.stdin.setRawMode(true)',
     'console.log("echo-tty", process.stdout.isTTY, process.pid)',
-    'console.log("› Ask Codex to do anything")',
+    'process.stdout.write("› Ask Codex to do anything\\r")',
     'process.stdin.on("data", b=>{',
     '  if (b.toString().includes("/exit")) process.exit(0)',
     '  console.log("observed:",JSON.stringify(b.toString()))',
+    '  if(b.toString().includes("ok-to-deliver")) {',
+    '    process.stdout.write("• Working (1s • esc to interrupt)\\n› Ask Codex to do anything\\r")',
+    '    setTimeout(()=>process.stdout.write("\\x1b[2J\\x1b[H› Ask Codex to do anything\\r"),150)',
+    '  } else process.stdout.write("› Ask Codex to do anything\\r")',
     '})'
   ].join('\n')
   const p=new Session('codex', {file:process.execPath,args:['-e',script],cwd:process.cwd(),env:process.env},()=>{})
@@ -39,6 +43,9 @@ test('two displays can drive one real TTY, human typing wins, and exit removes t
   p.driver.release()
   p.driver.deliver('A','ok-to-deliver',s=>receipts.push(s))
   await until(()=>first.includes('ok-to-deliver'))
+  await until(()=>receipts.includes('working'))
+  assert.deepEqual(receipts,['failed','submitted','working'])
+  await until(()=>p.driver.state==='idle')
   assert.equal(p.pid,pid)
   assert(!first.includes('ignore-me'))
   const exit=once(p,'exit')

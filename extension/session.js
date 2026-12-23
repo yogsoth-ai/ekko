@@ -13,7 +13,8 @@ class Session extends EventEmitter {
     this.screen=new Terminal({cols:110,rows:32,scrollback:1500,allowProposedApi:true})
     this.serial=new SerializeAddon()
     this.screen.loadAddon(this.serial)
-    this.driver=new Driver(cli,data=>this.write(data),changed)
+    this.writeId=0
+    this.driver=new Driver(cli,(data,ack)=>this.write(data,ack),changed)
     this.screen.onData(d=>this.write(d))
     this.worker=fork(path.join(__dirname,'pty-worker.js'),[],{
       execPath:process.versions.electron ? require('./launch').nodePath() : process.execPath,
@@ -22,10 +23,16 @@ class Session extends EventEmitter {
     this.worker.stderr.on('data',d=>{this.failure=String(d).slice(0,400)})
     this.worker.on('error',error=>this.finish(error.message))
     this.worker.on('exit',code=>this.finish(this.failure || (code?'终端进程退出 '+code:'')))
+    this.worker.on('disconnect',()=>this.finish(this.failure || '终端连接已断开'))
     this.worker.on('message',message=>{
       if (this.done) return
       if (message.pid) this.pid=message.pid
-      if (message.error) this.failure=message.error
+      if (message.error) return this.finish(message.error)
+      if (message.written && this.receipt?.id===message.written) {
+        const {ack}=this.receipt
+        this.receipt=null
+        ack()
+      }
       if (message.exitCode !== undefined) this.finish(this.failure || (message.exitCode?'CLI 退出码 '+message.exitCode:''))
       if (message.data) {
         const chunk = message.data
@@ -37,23 +44,28 @@ class Session extends EventEmitter {
           const buffer=this.screen.buffer.active
           const lines=[]
           for(let i=0;i<this.screen.rows;i++) lines.push(buffer.getLine(buffer.baseY+i)?.translateToString(true)||'')
-          const frame=classify(cli,lines.join('\n'))
+          const text=lines.join('\n')
+          const frame=classify(cli,text,buffer.cursorY)
           if(this.closing && frame==='idle' && !this.quitSent) this.quit()
-          else if(!this.closing) this.driver.screen(frame)
+          else if(!this.closing) this.driver.screen(frame,text)
         })
       }
     })
     this.send({type:'start',file,args,cwd,env,cols:this.screen.cols,rows:this.screen.rows})
   }
   send(message) {
-    if (this.done || !this.worker.connected) return
+    if (this.done) return
+    if (!this.worker.connected) return this.finish('终端连接已断开')
     this.worker.send(message,error=>{if (error) this.finish(error.message)})
   }
   snapshot() {
     return this.done ? '' : this.serial.serialize({scrollback:1500})
   }
-  write(data) {
-    this.send({type:'write',data})
+  write(data,ack) {
+    if (this.done) return ack?.(Error('终端已关闭'))
+    const id=ack ? ++this.writeId : undefined
+    if (ack) this.receipt={id,ack}
+    this.send({type:'write',data,id})
   }
   input(data) {
     if (this.closing || this.done || typeof data!=='string') return
@@ -91,6 +103,7 @@ class Session extends EventEmitter {
   finish(reason) {
     if (this.done) return
     this.done=true
+    this.receipt=null
     clearTimeout(this.timer)
     this.driver.end()
     this.screen.dispose()

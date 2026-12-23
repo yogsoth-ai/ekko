@@ -23,7 +23,10 @@ process.on('message',msg=>{
         if (!process.connected) return process.exit(0)
         process.send({exitCode:exitCode??1},()=>process.exit(0))
       })
-    } else if(msg.type==='write') terminal.write(msg.data)
+    } else if(msg.type==='write') {
+      terminal.write(msg.data)
+      if(msg.id && process.connected)process.send({written:msg.id})
+    }
     else if(msg.type==='resize') terminal.resize(msg.cols,msg.rows)
     else if(msg.type==='stop') stop()
   } catch (err) {

@@ -7,19 +7,46 @@ const prompts = {
   claude: /^\s*❯\s*(?:Try ["“].*["”])?\s*$/i,
   gemini: /^[\s│┃]*[>❯]\s*(?:Type your message.*)?[\s│┃]*$/i
 }
-function classify(cli, text) {
-  const tail = text.trimEnd().split(/\r?\n/).slice(-12)
-  if (/trust (?:the files|this |folder)|do you trust|allow this|enter to confirm|select an option|yes, proceed|(?:would you like|do you want) to (?:run|allow|proceed)|permission required|sign in to/i.test(tail.join('\n'))) return 'blocked'
-  if (tail.some(line=>/\besc(?:ape)? (?:to )?(?:interrupt|cancel|stop)\b/i.test(line) && !/enter to (?:confirm|select)/i.test(line))) return 'busy'
-  for (const row of tail.reverse()) {
-    if (prompts[cli]?.test(row)) return 'idle'
-    if (/^[\s│┃]*[›❯>]/.test(row)) return 'blocked'
-  }
-  return 'blocked'
+const approval = /trust (?:the files|this |folder)|do you trust|allow this|enter to (?:confirm|select)|select an option|yes, proceed|(?:would you like|do you want) to (?:run|allow|proceed)|permission required|sign in to|waiting for (?:your )?approval|^\s*(?:[❯›>]\s*)?\d+[.)]\s*(?:approve|deny|allow|reject|yes|no)\b/im
+const busy = /\besc(?:ape)? (?:to )?(?:interrupt|cancel|stop)\b/i
+
+function classify(cli, text, cursor) {
+  const rows = text.trimEnd().split(/\r?\n/)
+  const tail = rows.slice(-12)
+  if (approval.test(tail.join('\n'))) return 'blocked'
+  const index = rows.findLastIndex(line=>/^[\s│┃]*[›❯>]/.test(line))
+  if (index < 0) return tail.length === 1 && busy.test(tail[0]) ? 'busy' : 'blocked'
+  if (index < rows.length - 7 || !prompts[cli]?.test(rows[index])) return 'blocked'
+  // Gemini may park the cursor in the footer after redrawing a cancelled request.
+  if (cursor !== undefined && cli === 'codex' && cursor !== index) return 'blocked'
+  if (cursor !== undefined && cli === 'gemini' && cursor !== index &&
+      !(cursor===rows.length-1 && /^▄{3,}/.test(rows[index-1]?.trim()) &&
+        /^▀{3,}/.test(rows[index+1]?.trim()) && rows[index+2]?.includes('/model'))) return 'blocked'
+  if (cli === 'claude' && cursor !== undefined && !/^[─━]{3,}/.test(rows[index+1]?.trim() || '')) return 'blocked'
+  if (tail.some(line=>busy.test(line))) return 'busy'
+  return 'idle'
 }
 
-function interrupt(cli) {
-  return cli === 'claude' ? '\x03' : '\x1b'
+function interrupt() {
+  return '\x1b'
+}
+
+function composer(cli, text) {
+  const lines = text.trimEnd().split(/\r?\n/)
+  const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*▀{3,}/
+  const end = lines.findLastIndex(line=>border.test(line))
+  if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
+  const start = lines.slice(0,end).findLastIndex(line=>cli==='claude' ? /^\s*❯/.test(line) : /^\s*>/.test(line))
+  if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
+  return lines.slice(start,end).join('\n').replace(/^\s*[❯>]\s*/, '').trim()
+}
+const compact = s=>s.replace(/\s+/gu,'')
+function matchesDraft(cli, text, expected) {
+  if (!expected) return false
+  const draft = composer(cli,text)
+  if (!draft) return false
+  if (cli === 'gemini' && draft === '[Pasted Text: ' + expected.length + ' chars]') return true
+  return compact(draft) === compact(expected)
 }
 
 function paste(text) {
@@ -40,70 +67,113 @@ class Driver {
   get state() {
     if (this.ended) return 'closing'
     if (this.manual) return 'manual'
-    if (this.pending) return 'interrupting'
+    if (this.pending) return this.pending.phase==='interrupt' ? 'interrupting' : 'submitting'
     return this.frame
   }
-  cancel(reason) {
+  clear() {
     const pending = this.pending
     this.pending = null
     clearTimeout(this.timer)
-    this.submitted = null
-    pending?.notify('failed', reason)
+    clearTimeout(this.enter)
+    return pending
+  }
+  cancel(reason) {
+    const pending = this.clear()
+    if (!pending) return
+    this.frame = 'blocked'
+    if (pending.phase !== 'submitted') pending.notify('failed',reason)
+    this.changed()
   }
   input(data) {
     if (!data || this.ended) return
     this.manual = true
-    this.cancel('手动接管')
+    this.lastTask = null
+    const pending = this.clear()
     this.write(data)
     this.changed()
+    if (pending && pending.phase !== 'submitted') {
+      try { pending.notify('failed','手动接管') }
+      catch (error) { console.warn('Ekko receipt:', error.message) }
+    }
   }
   release() {
     this.manual = false
     this.changed()
   }
   end() {
+    if (this.ended) return
     this.ended = true
     this.cancel('会话已退出')
     this.changed()
   }
-  screen(frame) {
+  screen(frame, text='') {
     if (this.ended) return
     const before = this.state
     this.frame = frame
-    if (this.pending && !this.manual && frame === 'idle') {
-      const {data,notify} = this.pending
-      this.pending = null
-      clearTimeout(this.timer)
-      this.submit(data,notify)
-    } else if (this.submitted && frame === 'busy') {
-      const callback = this.submitted
-      this.submitted = null
-      clearTimeout(this.timer)
-      callback('working')
+    const p = this.pending
+    if (p && !this.manual) {
+      const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
+      if (p.phase==='interrupt') {
+        if (frame==='idle') this.submit(p)
+        else if (frame==='blocked') {
+          if (this.cli==='claude' && !p.cleared && matchesDraft('claude',text,this.lastTask)) {
+            p.cleared = true
+            this.write('\x03')
+          } else if (modal || (composer(this.cli,text) && (this.cli!=='gemini' || text.includes('/model')))) {
+            this.cancel('输入框有草稿或需要确认')
+          }
+        }
+      } else if (p.phase==='paste') {
+        if (matchesDraft('gemini',text,p.text)) {
+          if (!this.enter) {
+            // Gemini CLI ignores Enter during the first 40 ms after a paste.
+            this.enter = setTimeout(()=>{
+              if (this.pending===p && p.phase==='paste' && !this.manual) this.commit(p,'\r')
+            },65)
+            this.enter.unref()
+          }
+        } else if (modal || this.enter || (frame==='blocked' && composer('gemini',text))) this.cancel('无法确认粘贴内容')
+      } else if (p.phase==='submitted' && frame==='busy') {
+        this.clear()
+        p.notify('working')
+      }
     }
-    if (before !== this.state) this.changed()
+    if (before!==this.state) this.changed()
   }
-  submit(data,notify) {
-    try { this.write(data) } catch (e) { notify('failed',e.message); return }
-    this.submitted = notify
-    this.timer = setTimeout(()=>{ this.submitted = null },this.timeout)
-    this.timer.unref()
-    notify('submitted')
+  commit(p, data) {
+    p.phase = 'writing'
+    this.write(data,error=>{
+      if (this.pending!==p || this.ended || this.manual) return
+      if (error) return this.cancel(error.message)
+      this.lastTask = p.text
+      p.phase = 'submitted'
+      p.notify('submitted')
+      this.changed()
+    })
+  }
+  submit(p) {
+    if (this.cli==='gemini') {
+      p.phase = 'paste'
+      this.write(p.data.slice(0,-1))
+    } else this.commit(p,p.data)
   }
   deliver(name, body, notify) {
-    const data = paste('[Ekko · ' + name + '] ' + body.replace(/\r\n/g,'\n'))
+    const text = '[Ekko · ' + name + '] ' + body.replace(/\r\n/g,'\n')
+    const data = paste(text)
     if (this.manual) return notify('failed','手动接管')
-    if (this.pending || this.submitted) return notify('failed','上一条输入尚未生效')
+    if (this.pending) return notify('failed','上一条输入尚未生效')
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
-    if (this.frame === 'idle') return this.submit(data,notify)
-    this.pending = {data,notify}
-    this.timer = setTimeout(()=>{
-      this.cancel('中断超时')
-      this.changed()
-    },this.timeout)
+    const p = this.pending = {data,text,notify,phase:'interrupt'}
+    this.enter = null
+    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
     this.timer.unref()
-    notify('interrupting')
-    try { this.write(interrupt(this.cli)) } catch (e) { this.cancel(e.message) }
+    try {
+      if (this.frame==='idle') this.submit(p)
+      else {
+        notify('interrupting')
+        this.write(interrupt(this.cli))
+      }
+    } catch (error) { this.cancel(error.message) }
     this.changed()
   }
 }

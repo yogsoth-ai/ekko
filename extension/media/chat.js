@@ -9,7 +9,7 @@
   const clients = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' }
   const states = {
     starting: '启动中', idle: '空闲', busy: '工作中', manual: '手动接管',
-    interrupting: '打断中', blocked: '暂停投递', closing: '关闭中', external: '外部会话',
+    interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', external: '外部会话',
   }
 
   function el(tag, text = '', className = '') {

@@ -7,7 +7,7 @@ const idle = {codex:'› Ask Codex to do anything',claude:'❯ ',gemini:'│ >  
 const running = {codex:'• Working (5s • esc to interrupt)',claude:'✶ Working… (esc to interrupt)',gemini:'⠼ Running… (esc to cancel, 4s)'}
 function mock(cli = 'codex', timeout = 1000) {
   const writes = [], events = []
-  const d = new Driver(cli, s => writes.push(s), () => {}, timeout)
+  const d = new Driver(cli, (s,done) => { writes.push(s); done?.() }, () => {}, timeout)
   const deliver = () => d.deliver('A', 'review', (status,reason) => events.push([status,reason]))
   return {d,writes,events,deliver}
 }
@@ -42,7 +42,7 @@ test('the first human key cancels every remaining automatic write, even after re
   assert.equal(events.at(-1)[0],'submitted')
 })
 
-test('busy peers interrupt once, reject a second send and need a fresh idle screen', () => {
+test('busy peers interrupt once, reject a second send and need a fresh idle screen', async () => {
   for (const cli of Object.keys(idle)) {
     const {d,writes,events,deliver}=mock(cli)
     d.screen('busy')
@@ -51,7 +51,11 @@ test('busy peers interrupt once, reject a second send and need a fresh idle scre
     d.screen('busy')
     assert.deepEqual(writes,[interrupt(cli)])
     d.screen('idle')
-    assert.deepEqual(writes,[interrupt(cli),paste('[Ekko · A] review')])
+    if(cli==='gemini') {
+      d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀')
+      await new Promise(resolve=>setTimeout(resolve,100))
+    }
+    assert.equal(writes.join(''),interrupt(cli)+paste('[Ekko · A] review'))
     d.screen('busy')
     assert.deepEqual(events.map(e=>e[0]),['interrupting','failed','submitted','working'])
   }
@@ -88,4 +92,110 @@ test('one submission cannot merge with another before the screen responds', () =
   d.end()
   deliver()
   assert.equal(writes.length,1)
+})
+
+test('a visible approval or new draft invalidates an old prompt and cancels an interruption',()=>{
+  for (const cli of Object.keys(idle)) {
+    for(const msg of ['Waiting for approval...', '1. Approve\n2. Deny', 'Allow this tool?', 'Trust this folder?']) {
+      assert.equal(classify(cli, idle[cli]+'\n'+msg),'blocked',cli+' '+msg)
+      assert.equal(classify(cli, running[cli]+'\n'+msg),'blocked')
+    }
+    const {d,writes,events,deliver}=mock(cli)
+    d.screen('busy')
+    deliver()
+    d.screen('blocked',idle[cli]+'\nWaiting for approval...')
+    d.screen('idle')
+    assert.deepEqual(writes,[interrupt(cli)])
+    assert.equal(events.at(-1)[0],'failed')
+  }
+})
+test('a timeout with no fresh prompt leaves the session blocked even after another send', async()=>{
+  const {d,writes,events,deliver}=mock('codex',10)
+  d.screen('idle')
+  deliver()
+  assert.notEqual(d.state,'idle')
+  await new Promise(resolve=>setTimeout(resolve,30))
+  assert.equal(d.state,'blocked')
+  deliver()
+  assert.equal(writes.length,1)
+  assert.equal(events.at(-1)[0],'failed')
+  d.screen('idle')
+  deliver()
+  assert.equal(writes.length,2)
+})
+test('manual input gets through even if recording a failed receipt throws',()=>{
+  const {d,writes}=mock()
+  d.screen('busy')
+  d.deliver('A','review',s=>{if(s==='failed')throw Error('database locked')})
+  d.input('human draft')
+  d.screen('idle')
+  assert.deepEqual(writes,['\x1b','human draft'])
+  assert.equal(d.state,'manual')
+})
+test('worker confirmation determines submission and a lost connection never acknowledges a write',()=>{
+  const events=[]
+  let acknowledge
+  const d=new Driver('codex',(s,done)=>{acknowledge=done},()=>{})
+  d.screen('idle')
+  d.deliver('A','review',s=>events.push(s))
+  assert.deepEqual(events,[])
+  acknowledge(new Error('worker disconnected'))
+  assert.deepEqual(events,['failed'])
+  assert.equal(d.state,'blocked')
+})
+test('Gemini commits only a verified paste after the CLI paste guard and never after human input',async()=>{
+  for (const manual of [true,false]) {
+    const {d,writes,events,deliver}=mock('gemini')
+    d.screen('idle')
+    deliver()
+    assert.deepEqual(writes,['\x1b[200~[Ekko · A] review\x1b[201~'])
+    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀')
+    if(manual)d.input('x')
+    await new Promise(resolve=>setTimeout(resolve,110))
+    assert.deepEqual(writes.slice(1),[manual?'x':'\r'])
+    assert.equal(events.at(-1)[0],manual?'failed':'submitted')
+  }
+})
+test('Claude clears only its exact restored automatic task before replacing it',()=>{
+  for(const match of [true,false]){
+    const {d,deliver,writes,events}=mock('claude')
+    d.screen('idle')
+    deliver()
+    d.screen('busy')
+    d.deliver('B','replace',s=>events.push([s]))
+    const line = match ? '[Ekko · A] review' : '[Ekko · A] review human'
+    d.screen('blocked','──────\n❯\u00a0'+line+' \n──────\n  ⏵⏵ auto mode on')
+    d.screen('idle')
+    assert.deepEqual(writes.slice(1),match?['\x1b','\x03',paste('[Ekko · B] replace')]:['\x1b'])
+  }
+})
+test('a historical prompt, unknown draft or missing PTY does not authorize a write',()=>{
+  assert.equal(classify('codex','› Ask Codex to do anything\nPS D:\\tmp>',1),'blocked')
+  assert.equal(classify('gemini',' >   Type your message or @path/to/file\nnew status',1),'blocked')
+  assert.equal(classify('claude','❯ \nnew status',0),'blocked')
+  const {d,writes,deliver}=mock('gemini')
+  d.screen('idle')
+  deliver()
+  d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review extra\n▀▀▀▀▀▀')
+  assert.equal(d.state,'blocked')
+  assert.equal(writes.length,1)
+})
+
+test('Gemini redraws its history before the active composer on cancellation',()=>{
+  const {d,writes,deliver}=mock('gemini')
+  d.screen('busy')
+  deliver()
+  d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] prior task\n▀▀▀▀▀▀')
+  assert.equal(d.state,'interrupting')
+  const text='ℹ Request cancelled.\n▄▄▄▄▄▄\n >   Type your message or @path/to/file\n▀▀▀▀▀▀\n workspace (/directory) sandbox /model\n demo no sandbox Auto'
+  d.screen(classify('gemini',text,5),text)
+  assert.equal(writes.length,2)
+})
+test('a new idle screen after a busy frame releases the confirmed submission',()=>{
+  const {d,deliver}=mock()
+  d.screen('idle')
+  deliver()
+  d.screen('busy')
+  d.screen('idle')
+  assert.equal(d.state,'idle')
 })

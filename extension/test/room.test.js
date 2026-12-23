@@ -14,7 +14,7 @@ function project(t) {
   const peers = []
   const room = new Room(root, (a, env, changed, exit) => {
     const writes = []
-    const driver = new Driver(a.cli, text=>writes.push(text), changed)
+    const driver = new Driver(a.cli, (text,done)=>{ writes.push(text); done?.() }, changed)
     driver.screen('idle')
     const peer = {driver, writes, env, exit, rename(){}, show(){}, close(){driver.end();exit()}, dispose(){driver.end()}}
     peers.push(peer)
@@ -45,7 +45,7 @@ test('registered identities are secret-free, project-scoped and stable across a 
 
 test('targeting, user-only reporting, broadcast, stale identity rejection, and no automatic retry',t=>{
   const {room,peers,spawn}=project(t)
-  const a=spawn('A'), b=spawn('B','claude'), c=spawn('C','gemini')
+  const a=spawn('A'), b=spawn('B','claude'), c=spawn('C','codex')
   peers[1].driver.input('manual draft')
   room.dispatch(a.id,{type:'say',body:'@B @C @B review'})
   assert.deepEqual(peers.map(p=>p.writes.length),[0,1,1])
