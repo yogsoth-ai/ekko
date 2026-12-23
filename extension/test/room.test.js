@@ -1,0 +1,80 @@
+'use strict'
+const {test} = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const os = require('node:os')
+const {Room} = require('../room')
+const {Driver} = require('../driver')
+
+function project(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'ekko room-'))
+  fs.mkdirSync(path.join(root,'channel'))
+  fs.writeFileSync(path.join(root,'channel','ekko.db'),'')
+  const peers = []
+  const room = new Room(root, (a, env, changed, exit) => {
+    const writes = []
+    const driver = new Driver(a.cli, text=>writes.push(text), changed)
+    driver.screen('idle')
+    const peer = {driver, writes, env, exit, rename(){}, show(){}, close(){driver.end();exit()}, dispose(){driver.end()}}
+    peers.push(peer)
+    return peer
+  })
+  t.after(()=>{room.dispose();fs.rmSync(root,{recursive:true,force:true})})
+  const spawn = (name,cli='codex',id='human')=>room.dispatch(id,{type:'new',cli,name})
+  return {room,peers,spawn}
+}
+
+test('registered identities are secret-free, project-scoped and stable across a rename',t=>{
+  const {room,peers,spawn} = project(t)
+  const a = spawn('Vega')
+  assert.match(a.id,/^[a-f0-9]{64}$/)
+  assert.equal(room.authenticate(peers[0].env.EKKO_SESSION),a.id)
+  assert.doesNotMatch(JSON.stringify(room.state()),new RegExp(peers[0].env.EKKO_SESSION))
+  assert.throws(()=>spawn('Vega'))
+  assert.throws(()=>spawn('Pthahnix'))
+  assert.throws(()=>spawn('a@b'))
+  const b = spawn('Reed','gemini',a.id)
+  room.dispatch(a.id,{type:'edit',id:b.id,name:'Eval',icon:'beaker'})
+  assert.equal(room.state().agents[1].name,'Eval')
+  const other = project(t)
+  assert.throws(()=>other.room.authenticate(peers[0].env.EKKO_SESSION))
+  assert.throws(()=>other.room.dispatch(a.id,{type:'members'}))
+  assert.equal(other.spawn('Vega').name,'Vega')
+})
+
+test('targeting, user-only reporting, broadcast, stale identity rejection, and no automatic retry',t=>{
+  const {room,peers,spawn}=project(t)
+  const a=spawn('A'), b=spawn('B','claude'), c=spawn('C','gemini')
+  peers[1].driver.input('manual draft')
+  room.dispatch(a.id,{type:'say',body:'@B @C @B review'})
+  assert.deepEqual(peers.map(p=>p.writes.length),[0,1,1])
+  assert.deepEqual(room.state().messages[0].deliveries.map(x=>x.status),['failed','submitted'])
+  assert.throws(()=>room.dispatch(a.id,{type:'release',id:b.id}))
+  assert.throws(()=>room.dispatch(a.id,{type:'close',id:b.id}))
+  room.dispatch('human',{type:'release',id:b.id})
+  assert.equal(peers[1].writes.length,1)
+  room.dispatch(a.id,{type:'say',body:'@Pthahnix note'})
+  assert.equal(room.dispatch(c.id,{type:'history'}).messages.length,1)
+  assert.equal(room.state().messages.length,2)
+  room.dispatch(c.id,{type:'say',body:'everyone'})
+  assert.deepEqual(peers.map(p=>p.writes.length),[1,2,1])
+  room.dispatch(a.id,{type:'close',id:b.id})
+  assert.throws(()=>room.authenticate(peers[1].env.EKKO_SESSION))
+  const next=spawn('B')
+  assert.notEqual(b.id,next.id)
+  assert.equal(room.dispatch(next.id,{type:'history'}).messages.length,0)
+  assert.throws(()=>room.dispatch('human',{type:'term',id:b.id}))
+  assert.throws(()=>room.dispatch(c.id,{type:'say',body:'@Gone hello'}))
+  assert.throws(()=>room.dispatch(c.id,{type:'say',body:'\u001b[201~'}))
+  assert.throws(()=>room.dispatch('human',{type:'bogus'}))
+})
+
+test('ten independent sessions, including self close without a cascade',t=>{
+  const {room,spawn}=project(t)
+  const first=spawn('Lead')
+  for(let i=1;i<=9;i++)spawn('Unit'+i,'codex',first.id)
+  room.dispatch(first.id,{type:'close',id:first.id})
+  assert.equal(room.state().agents.length,9)
+  assert.throws(()=>room.dispatch(first.id,{type:'say',body:'status'}))
+})
