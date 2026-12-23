@@ -12,7 +12,8 @@ const busy = /\besc(?:ape)? (?:to )?(?:interrupt|cancel|stop)\b/i
 
 function geminiPrompt(rows, i, end=i+1) {
   if (/^[\s│┃]*[>❯]/.test(rows[i])) return true
-  return /^\s*\*/.test(rows[i]) && /^\s*YOLO\b/.test(rows[i-2]) &&
+  const mode=rows[i-2]?.trim() || rows[i-3]?.trim()
+  return /^\s*\*/.test(rows[i]) && /^YOLO\b/.test(mode) &&
     /^\s*▄{3,}/.test(rows[i-1]) && /^\s*▀{3,}/.test(rows[end]) && rows[end+1]?.includes('/model')
 }
 

@@ -260,6 +260,9 @@ test('Gemini YOLO only recognizes a star in the active input box and confirms th
   const working='Thinking... (esc to cancel, 18s)\n'+idle
   assert.equal(classify('gemini',working,3),'busy')
   assert.equal(classify('gemini',idle,5),'idle')
+  const narrow=idle.replace('Ctrl+Y','Ctrl+Y\n')
+  assert.equal(classify('gemini',narrow,3),'idle')
+  assert.equal(classify('gemini',narrow.replace('Ctrl+Y\n','Ctrl+Y\n  draft'),3),'blocked')
   assert.equal(classify('gemini',box('unfinished'),2),'blocked')
   assert.equal(classify('gemini','*   Type your message or @path/to/file',0),'blocked')
   assert.equal(classify('gemini',idle.replace(' YOLO Ctrl+Y','unknown'),2),'blocked')

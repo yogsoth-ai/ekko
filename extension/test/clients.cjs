@@ -104,6 +104,10 @@ for(const cli of clients)test(cli+' accepts three peers and the human, interrupt
   await delay(1000)
   await until(()=>requests.has('ekko-fixture-start') && s.driver.state==='busy','initial prompt')
   const pid=s.pid
+  if(cli==='gemini') {
+    s.resize(55,20)
+    await until(()=>text().includes('YOLO') && s.screen.cols===55 && /YOLO[^\n]*\n\s*\n▄/.test(text()) && s.driver.state==='busy','narrow YOLO')
+  }
   for(const sender of [...clients,'human']){
     const tag='ekko-fixture-'+sender
     const body='@Receiver '+tag+'\nseed 17'
