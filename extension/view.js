@@ -26,10 +26,14 @@ function render(webview, extensionUri) {
       </svg>ekko
     </span>
     <span class="tab">项目频道</span>
+    <button id="access" title="设置新会话的启动权限" disabled></button>
   </header>
   <main>
     <aside aria-label="项目成员">
       <div class="bar"><i aria-hidden="true" class="codicon codicon-folder"></i><strong id="project"></strong></div>
+      <div class="label">当前会话 <span id="count"></span></div>
+      <div id="roster"></div>
+      <small class="guide">点击名字打开原终端</small>
     </aside>
     <div id="canvas">
       <section id="chat" aria-label="聊天">
@@ -43,6 +47,16 @@ function render(webview, extensionUri) {
       </section>
     </div>
   </main>
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <form>
+      <strong id="confirmTitle"></strong>
+      <span id="confirmText"></span>
+      <div class="buttons">
+        <button type="button" id="back" autofocus>取消</button>
+        <button type="submit" id="proceed" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
   <script nonce="${nonce}" src="${asset('media/chat.js')}"></script>
 </body>
 </html>`
