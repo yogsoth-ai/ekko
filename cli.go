@@ -36,7 +36,7 @@ Flags override EKKO_ROOT and EKKO_SESSION. Without a root, Ekko searches the
 current directory and its parents for a project. Only join prints a new token.
 Keep it private. Supply it for sync, next, read, say, ack, and leave.
 
-Sync shows unread mentions first, then the latest ten messages, including any
+Sync shows unread mentions first, then the latest 32 messages, including any
 overlap. Follow each next token until the final receipt. Read keeps the same
 snapshot. Use the receipt once with ack or say. To retry an uncertain send,
 repeat the exact same say with the same receipt, message, and targets.

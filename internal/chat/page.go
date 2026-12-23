@@ -32,7 +32,7 @@ type Message struct {
 }
 
 const (
-	windowSize = 10
+	windowSize = 32
 	pageBytes  = 8192
 	pageItems  = 24
 )

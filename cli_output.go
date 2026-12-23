@@ -98,7 +98,7 @@ func (o output) page(page chat.Page, err error) error {
 			case "mentions":
 				b.WriteString("\n=== UNREAD MENTIONS ===\n")
 			case "window":
-				b.WriteString("\n=== LATEST 10 MESSAGES ===\n")
+				b.WriteString("\n=== LATEST 32 MESSAGES ===\n")
 			case "history":
 				b.WriteString("\n=== HISTORY ===\n")
 			}
