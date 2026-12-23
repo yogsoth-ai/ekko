@@ -130,3 +130,18 @@ test('only the verified bytes reach the installer and failed installation leaves
   assert.equal(fs.existsSync(file), true)
   assert.equal(fs.existsSync(staged), false)
 })
+
+test('download uses the pinned release and checks status before attempting installation', async t => {
+  const { root, file } = project(t)
+  const base = 'https://github.com/yogsoth-ai/ekko/releases/download/v2.0.0/'
+  const request = url => {
+    if (url === base + 'SHA256SUMS') return new Response(entry)
+    if (url === base + asset) return new Response(bytes)
+    assert.fail('Unexpected URL ' + url)
+  }
+  const offline = () => new Response('missing', { status: 404 })
+  await assert.rejects(bootstrap({ root }, { request: offline, install: assert.fail }), /404/)
+  assert.equal(fs.existsSync(file), false)
+  await bootstrap({ root }, { request, install: vsix => assert.deepEqual(fs.readFileSync(vsix), bytes) })
+  assert.ok(fs.existsSync(file))
+})

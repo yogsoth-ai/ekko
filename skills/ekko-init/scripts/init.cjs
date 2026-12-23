@@ -116,15 +116,22 @@ function initialize(root) {
 }
 
 const asset = 'ekko-win32-x64.vsix'
+const release = 'https://github.com/yogsoth-ai/ekko/releases/download/v2.0.0/'
 
-async function bootstrap({ root, from }, { install }) {
+async function bootstrap({ root, from }, { install, request = fetch }) {
   inspectProject(root)
-  const sums = fs.readFileSync(path.join(from, 'SHA256SUMS'), 'utf8')
+  async function read(name) {
+    if (from !== undefined) return fs.readFileSync(path.join(from, name))
+    const response = await request(release + name, { signal: AbortSignal.timeout(120000) })
+    if (!response.ok) throw new Error('Download failed: HTTP ' + response.status + ' ' + release + name)
+    return Buffer.from(await response.arrayBuffer())
+  }
+  const sums = (await read('SHA256SUMS')).toString('utf8')
   const entries = sums.split(/\r?\n/).filter(line => line.endsWith('  ' + asset))
   if (entries.length !== 1 || !/^[a-fA-F0-9]{64}  \S+$/.test(entries[0])) {
     throw new Error('Expected one SHA256SUMS entry for ' + asset)
   }
-  const bytes = fs.readFileSync(path.join(from, asset))
+  const bytes = await read(asset)
   const hash = createHash('sha256').update(bytes).digest('hex')
   if (hash !== entries[0].slice(0, 64).toLowerCase()) {
     throw new Error('SHA256 mismatch for ' + asset)
