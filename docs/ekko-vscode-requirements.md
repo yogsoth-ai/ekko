@@ -1,8 +1,8 @@
-# Ekko 在 VS Code 里的 36 项需求
+# Ekko 在 VS Code 里的 37 项需求
 
 一项 benchmark 需要十个 Agent 时，我只分配一次目标。它们能自己开会话、分工、互相唤醒、交接和退出。我在一个项目频道里看见所有交接，随时能打开任何一个原终端，接着和同一个 AI 说话。
 
-下表把用户要求拆成 8 组独立验收的行为。命令名为示意。文末另列实现建议及尚未验证的能力。
+前 32 项分为 8 组，后 5 项覆盖聊天窗口的终端输入和主题。文末记录本地验收范围。
 
 ```mermaid
 flowchart TB
@@ -29,7 +29,7 @@ flowchart TB
 | | 03 | 初始化后自动识别 | VS Code 打开已初始化项目能找到频道，重复初始化保留历史。 |
 | 独立会话 | 04 | 只适配 Codex、Claude Code、Gemini CLI | 三家可同时在线，同一家可有多个独立实例。 |
 | | 05 | 每个 Agent 占一个真实集成终端 | 在 VS Code 的终端列表能找到每个会话，发起者退出后其他会话仍能工作。 |
-| | 06 | 当前项目成员总览 | 列出本项目运行的 Agent、名字、图标和 CLI 类型。手动开的会话如何接入见下文。 |
+| | 06 | 当前项目成员总览 | 列出本项目运行的 Agent、名字、图标和 CLI 类型。当前只登记由 Ekko 启动的会话。 |
 | | 07 | 人可以直接接管 | 从成员打开原终端，查看工具调用、继续输入，返回频道时会话上下文仍在。 |
 | 启停 | 08 | 用户和任一 Agent 都能开新会话 | 用户能用 `/new` 选择 CLI，Agent 也能发起同一操作，包括跨厂商启动。 |
 | | 09 | 启动时传入独立初始 prompt | 新会话拿到对应分工并留在交互模式，支持多行内容。 |
@@ -83,31 +83,32 @@ flowchart LR
 ```
 
 - 只等待中断生效的必要信号。禁止等上一轮自然结束、进入队列、自动重放或通过厂商原生消息接口代发。历史用于查看，失败后由发送者决定是否重新发送。
-- 建议每个目标显示「打断中 / 已提交 / 已开工 / 未投递」。提交后没有开工证据就停在「已提交」。中断一轮也不代表它启动的外部训练任务已停止。
+- 每个目标分别显示「打断中 / 已提交 / 已开工 / 未投递」。提交后没有开工证据就停在「已提交」。中断一轮也不代表它启动的外部训练任务已停止。
 - 人正在操作、有草稿、仍在确认框、同一终端正在接收另一条输入、进程已退出或身份不明时立即报告失败。切回 PowerShell 后禁止继续写入。严禁把两条消息拼进同一输入框。
-- **人工接管优先级最高**。收到用户键盘输入即取消该终端尚未提交的自动操作。保留用户输入，拒绝期间的新打断。为避免半截草稿被覆盖，建议用户在确认输入框已清空时主动交还，失败的消息不补发。
-- 广播会中断全部可投递的在线同伴。建议 `ekko-chat` 要求 Agent 仅在需要全员改变任务时广播，常规进展用 `@Pthahnix`，只需交接时点名。收件后无需自动回复「收到」。
+- **人工接管优先级最高**。收到用户键盘输入即取消该终端尚未提交的自动操作。保留用户输入，拒绝期间的新打断。为避免半截草稿被覆盖，用户需要确认输入框已清空并主动交还，失败的消息不补发。
+- 广播会中断全部可投递的在线同伴。`ekko-chat` 要求 Agent 仅在需要全员改变任务时广播，常规进展用 `@Pthahnix`，只需交接时点名。收件后无需自动回复「收到」。
 - 长文本、多行、以斜杠开头的内容需按 CLI 的普通消息输入规则处理。不能可靠识别输入状态就标记失败。关闭请求和普通聊天分开处理。
 
-## 调研结果与建议
+## 两个入口共用一个进程
 
-- **安装范围**。用 [VS Code CLI](https://code.visualstudio.com/docs/configure/command-line) 安装 VSIX 到选定的 VS Code 配置文件。用 [workspaceContains](https://code.visualstudio.com/api/references/activation-events#workspaceContains) 检测项目里的 `channel/ekko.db`，首次创建还要支持当前窗口刷新识别。建议每个工作区文件夹独立一个频道。`.vscode/` 可以放项目设置。
-- **成员范围**。建议 Ekko 创建的终端自动登记，手动开的 CLI 通过 `ekko-chat` 加入。不能仅靠终端标题或 PowerShell 的 PID 判断哪个 AI 正在运行。最高权限由用户在可信项目里开启，其他 Agent 只能在该授权范围内操作 Ekko 管理的会话。
-- **身份同步**。[TerminalOptions](https://code.visualstudio.com/api/references/vscode-api#TerminalOptions) 支持创建时设置 name 和 iconPath。[普通终端](https://code.visualstudio.com/api/references/vscode-api#Terminal) 的名称只读。本机存在针对活动终端的改名命令，未见面向指定普通终端的稳定无交互换图标接口，也未见直接枚举当前选择器的接口。可用 [Codicon](https://code.visualstudio.com/api/references/icons-in-labels) 作为候选。建议优先保留原会话，如无法同步则在频道标明差异。
-- **消息投递**。现有 [send.go](../internal/chat/send.go) 可复用多目标解析和事务去重。[page.go](../internal/chat/page.go) 的最近 32 条及历史仍对全员开放。建议发送时按会话 ID 固定收件人，所有 Agent 读取路径都按收件人过滤。用户界面独立读全量记录，不消费 Agent 的回执。同机全权限进程仍有直接读取本地文件的能力。
-- **终端能力**。本机 VS Code 1.151.0 的 [Terminal](https://code.visualstudio.com/api/references/vscode-api#Terminal) 可创建、显示、写入和关闭终端。[TerminalState](https://code.visualstudio.com/api/references/vscode-api#TerminalState) 无法确认当前 TUI 是正在生成、等待确认还是已经有草稿。[Shell Integration](https://code.visualstudio.com/api/references/vscode-api#TerminalShellIntegration) 可报告 shell 命令边界，无法报告 AI 每轮输入状态。固定延时后盲发回车不能满足验收条件。
-- **客户端差异**。本机为 Codex 0.178.0、Claude Code 2.1.357、Gemini CLI 0.74.1。应按实际版本分别验证打断动作、输入就绪信号、粘贴和提交行为，不能假设三家通用同一个按键。Gemini 本机帮助未列出统一的 effort 开关。
+```mermaid
+flowchart LR
+  Chat["Webview 项目频道"] <-->|"发消息、回执、会话操作"| Host["VS Code 扩展"]
+  Host <-->|"读写历史"| DB[("channel/ekko.db")]
+  Host <-->|"项目命名管道"| Skill["ekko-chat"]
+  Host -->|"按会话 ID 定位"| Driver["检查人工接管和输入状态"]
+  Tab["VS Code 终端标签"] <--> PTY["同一个 Windows ConPTY"]
+  Embedded["频道内嵌 xterm"] <--> PTY
+  Driver <-->|"观察屏幕、打断、提交"| PTY
+  PTY <--> CLI["Codex / Claude Code / Gemini CLI"]
+  CLI --> Skill
+```
 
-## 如何实现两层界面
-
-[Webview](https://code.visualstudio.com/api/extension-guides/webview) 展示频道和成员。VS Code 扩展负责终端控制，保留现有 Go 和 SQLite 的注册与历史。两个方案都直接模拟终端输入，区别在于能否看见用户输入和 CLI 进程状态。
-
-| 路线 | 能保留什么 | 代价 |
-| --- | --- | --- |
-| 直接操作 VS Code 的普通 PowerShell 终端 | VS Code 原有终端体验，代码最少。 | 公开 API 无法可靠识别当前 CLI 的输入框和用户草稿，单靠 sendText 难以满足第 26 项。 |
-| 采用扩展管理的 [Pseudoterminal](https://code.visualstudio.com/api/references/vscode-api#Pseudoterminal) + Windows ConPTY | 在 VS Code 终端里运行真实交互 CLI，接管时保留同一进程。扩展可跟踪键盘输入、子进程生命周期和可见输出，支持名称事件。 | 需要验证原终端手感、尺寸变化、输入状态辨认和运行中图标同步。仅有 PTY 仍不能保证准确识别输入框。 |
-
-先用两个一次性测试会话验证忙时打断、空闲输入、人工接管、打断超时、连续两条消息和退出保护。再测三种 CLI 的九种组合和十个实例。本清单为验收目标，尚无三家真实联调结果。
+- [VS Code CLI](https://code.visualstudio.com/docs/configure/command-line) 把扩展安装到本机 VS Code 配置中。项目通过 [workspaceContains](https://code.visualstudio.com/api/references/activation-events#workspaceContains) 识别 `channel/ekko.db`。多根工作区每个已初始化的文件夹单独建频道。分发包在本地生成，GitHub Release 待发布，首次安装使用 `--from`。
+- [Webview](https://code.visualstudio.com/api/extension-guides/webview) 只将主动发送的消息写入频道。用户可查看每条定向交接。Agent 的历史接口按会话 ID 过滤。旧版 Go 公开消息在用户时间线中可读，扩展消息独立存表。同机进程的文件权限仍然有效。
+- [普通终端](https://code.visualstudio.com/api/references/vscode-api#Terminal) 和 [Shell Integration](https://code.visualstudio.com/api/references/vscode-api#TerminalShellIntegration) 无法可靠区分 CLI 草稿、确认框和正在生成的内容。Ekko 通过 [Pseudoterminal](https://code.visualstudio.com/api/references/vscode-api#Pseudoterminal) 挂载自己启动的 Windows ConPTY 进程。两处键盘输入共用人工锁。不会接管手动打开的 PowerShell 或第三方终端。
+- 运行中改名通过名称事件同步。图标从随包提供的 [Codicons](https://code.visualstudio.com/api/references/icons-in-labels) 选取。VS Code 缺少向任意已有终端指定图标的稳定公开接口，换图标时替换显示标签，保留原进程和输入状态。
+- 客户端参数和图片快捷键见[扩展说明](../extension/README.md)。Codex 继承本机模型，Claude 默认 Opus，两者使用 high。Gemini 使用 auto。最高权限仅由用户在可信项目中开启，影响新启动的会话，包含 Agent 启动的同伴。登录、信任与授权提示留给用户。
 
 ## 同一个聊天窗口中的终端输入
 
@@ -117,5 +118,17 @@ flowchart LR
 | 34 | 粘贴图片 | Windows 下 Alt+V 或粘贴事件可输入图片。频道里保留可分享的本地引用。单会话终端支持该 CLI 的原生粘贴行为。 |
 | 35 | 在频道中操作原 CLI | 选择在线成员可在聊天窗口内直接展开该会话，终端菜单、补全、快捷键、历史和工具输出属于同一个进程。 |
 | 36 | 两处接管和释放 | 内嵌视图与 VS Code 终端任一处输入立即取得人工优先权。打开、收起或切换视图不会新建会话。 |
+| 37 | 跟随 VS Code 主题 | 频道和内嵌终端响应主题及 ANSI 颜色变化，保留同一进程与频道草稿。 |
 
 原生终端的按键在一个明确选中的进程中生效。广播和多人定向沿用频道的含义，路径按数据投递。用户直接与某个 CLI 对话时，该会话的原始输入输出只在终端区域呈现。
+
+## 本机验收范围
+
+| 入口 | 已验证的行为 |
+| --- | --- |
+| [真实客户端](../extension/test/clients.cjs) | Codex 0.178.0、Claude Code 2.1.357、Gemini CLI 0.74.1 各自接收启动任务。三种登记身份通过 ekko-chat 发送，九种组合全部由真实接收端提交到本地 HTTP 服务，连续打断保持进程 ID。未调用付费模型。 |
+| [十个终端](../extension/test/swarm.cjs) | 十个独立 ConPTY 进程运行模拟客户端，覆盖自主扩充、广播、人工拒收、交还不补发、发起者退出后同伴继续运行。 |
+| [频道交互](../extension/test/view-browser.cjs) | Chromium 验证多行输入、中文输入法事件、命令和点名补全、路径拖放、剪贴板事件分发、主题切换以及 250 到 1300 像素窗口。 |
+| [隔离安装](../extension/test/release.cjs) 与 [桌面测试](../extension/test/desktop.cjs) | Windows x64，Node.js 26.15.0，VS Code CLI 1.151.0 安装及重复初始化，独立 VS Code Insiders 1.152.0 打开频道。用测试 CLI 验证两处终端、人工接管、换图标和关闭。 |
+
+终端识别依赖当前 CLI 的可见布局。提示被截断、存在未知草稿或无法确认输入状态时，自动投递会暂停。应用快捷键、实际剪贴板读取和模型识图能力仍取决于本机环境。频道里的图片是项目本地 PNG 引用，单会话内嵌终端才转交原生图片快捷键。
