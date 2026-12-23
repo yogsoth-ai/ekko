@@ -1,3 +1,4 @@
+# Go
 /bin/
 /dist/
 /ekko
@@ -5,3 +6,7 @@
 /ekko-init
 /ekko-init.exe
 *.test
+
+# Agents
+.codex/
+AGENTS.md
