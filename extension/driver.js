@@ -36,6 +36,7 @@ function composer(cli, text) {
   const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*▀{3,}/
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
+  if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
   const start = lines.slice(0,end).findLastIndex(line=>cli==='claude' ? /^\s*❯/.test(line) : /^\s*>/.test(line))
   if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>]\s*/, '').trim()
@@ -119,7 +120,7 @@ class Driver {
           if (this.cli==='claude' && !p.cleared && matchesDraft('claude',text,this.lastTask)) {
             p.cleared = true
             this.write('\x03')
-          } else if (modal || (composer(this.cli,text) && (this.cli!=='gemini' || text.includes('/model')))) {
+          } else if (modal || composer(this.cli,text)) {
             this.cancel('输入框有草稿或需要确认')
           }
         }
@@ -132,7 +133,11 @@ class Driver {
             },65)
             this.enter.unref()
           }
-        } else if (modal || this.enter || (frame==='blocked' && composer('gemini',text))) this.cancel('无法确认粘贴内容')
+        } else {
+          clearTimeout(this.enter)
+          this.enter = null
+          if (modal || (frame==='blocked' && composer('gemini',text))) this.cancel('无法确认粘贴内容')
+        }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
         p.notify('working')

@@ -52,7 +52,7 @@ test('busy peers interrupt once, reject a second send and need a fresh idle scre
     assert.deepEqual(writes,[interrupt(cli)])
     d.screen('idle')
     if(cli==='gemini') {
-      d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀')
+      d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
       await new Promise(resolve=>setTimeout(resolve,100))
     }
     assert.equal(writes.join(''),interrupt(cli)+paste('[Ekko · A] review'))
@@ -149,7 +149,7 @@ test('Gemini commits only a verified paste after the CLI paste guard and never a
     d.screen('idle')
     deliver()
     assert.deepEqual(writes,['\x1b[200~[Ekko · A] review\x1b[201~'])
-    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀')
+    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
     if(manual)d.input('x')
     await new Promise(resolve=>setTimeout(resolve,110))
     assert.deepEqual(writes.slice(1),[manual?'x':'\r'])
@@ -176,7 +176,7 @@ test('a historical prompt, unknown draft or missing PTY does not authorize a wri
   const {d,writes,deliver}=mock('gemini')
   d.screen('idle')
   deliver()
-  d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review extra\n▀▀▀▀▀▀')
+  d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review extra\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
   assert.equal(d.state,'blocked')
   assert.equal(writes.length,1)
 })
@@ -198,4 +198,21 @@ test('a new idle screen after a busy frame releases the confirmed submission',()
   d.screen('busy')
   d.screen('idle')
   assert.equal(d.state,'idle')
+})
+
+test('Gemini never commits a partial redraw or an obsolete draft between paste and Enter',async()=>{
+  for (const complete of [true,false]) {
+    const {d,writes,deliver}=mock('gemini',500)
+    d.screen('idle')
+    deliver()
+    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] prior\n▀▀▀▀▀▀')
+    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
+    d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] prior\n▀▀▀▀▀▀')
+    await new Promise(resolve=>setTimeout(resolve,100))
+    assert.equal(writes.length,1)
+    if(complete)d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
+    await new Promise(resolve=>setTimeout(resolve,100))
+    assert.deepEqual(writes.slice(1),complete?['\r']:[])
+    d.end()
+  }
 })
