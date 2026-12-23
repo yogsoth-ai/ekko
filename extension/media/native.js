@@ -6,6 +6,7 @@
   const pane = $('native')
   const terminal = $('terminal')
   let active
+  let altV = false
 
   function theme() {
     const style = getComputedStyle(document.body)
@@ -82,6 +83,14 @@
     if (active) post({ type: 'term', id: active.id })
   }
 
+  document.addEventListener('keydown', event => {
+    altV = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === 'v'
+  }, true)
+  document.addEventListener('keyup', event => {
+    if (event.key.toLowerCase() === 'v') altV = false
+  }, true)
+  window.addEventListener('blur', () => { altV = false }, true)
+
   function notice(message, target) {
     const inForm = target === $('prompt')
     $(inForm ? 'problem' : 'error').textContent = message
@@ -130,6 +139,7 @@
     })
     target.addEventListener('keydown', event => {
       if (event.isComposing || !event.altKey || event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== 'v') return
+      if (native && !altV) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
