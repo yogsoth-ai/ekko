@@ -373,7 +373,7 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     ] })
     assert.equal(await run('document.querySelectorAll("article").length'), 15)
     assert.match(await run('findElement("#log").textContent'), /消息 1.*消息 10/s)
-    assert.match(await run('findElement("#log").textContent'), /OldName.*Kiln · 已开工.*新进度/s)
+    assert.match(await run('findElement("#log").textContent'), /OldName.*Kiln · 处理中.*新进度/s)
     assert.equal(await run('findElement("#feed").scrollTop'), 20)
     assert.equal(await run('findElement("#older").hidden'), true)
     await click('#latest')

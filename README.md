@@ -16,7 +16,7 @@ Set `--root` to an existing project. To build the local artifacts first, run `np
 2. Type `@` for recipients. A message interrupts each busy recipient immediately. A blocked or manually controlled session refuses it. Check each receipt. Failed messages never replay.
 3. Click the terminal icon to work inside the channel or the member's name to open its tab. Typing in either locks out automatic input. Clear the draft and explicitly return control. The owner sees all channel posts, including targeted handoffs. Tool output stays in the terminal.
 
-Ekko manages sessions it launches. Existing shell tabs remain independent. A trusted project's owner can enable full access for new agents, including peers those agents start. Closing the workspace ends its managed sessions. See the [terminal controls and compatibility notes](extension/README.md) and [acceptance cases](docs/ekko-vscode-requirements.md).
+Ekko manages sessions it launches. Existing shell tabs remain independent. Every Ekko launch uses full access, including sessions started by peers. Codex bypasses approvals and its sandbox, Claude Code skips permission checks and Gemini uses YOLO. Use a trusted project. Closing the workspace ends its managed sessions. See the [terminal controls and compatibility notes](extension/README.md) and [acceptance cases](docs/ekko-vscode-requirements.md).
 
 ## Original Go CLI · v1
 

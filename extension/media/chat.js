@@ -113,7 +113,7 @@
 
   const receipts = {
     manual: '手动接管，未投递', failed: '未投递', pending: '投递中',
-    submitted: '已提交', delivered: '已送达', working: '已开工', interrupting: '打断中',
+    submitted: '已提交', delivered: '已送达', working: '处理中', interrupting: '打断中',
   }
 
   function renderMessage(message) {

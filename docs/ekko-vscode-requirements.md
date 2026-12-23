@@ -34,7 +34,7 @@ flowchart TB
 | 启停 | 08 | 用户和任一 Agent 都能开新会话 | 用户能用 `/new` 选择 CLI，Agent 也能发起同一操作，包括跨厂商启动。 |
 | | 09 | 启动时传入独立初始 prompt | 新会话拿到对应分工并留在交互模式，支持多行内容。 |
 | | 10 | 可选模型和推理强度 | 默认优先可用的高能力模型，支持 effort 时至少 high，无法设置时明确显示。 |
-| | 11 | 支持最高权限启动 | 三种 CLI 分别使用自己的 bypass 或 YOLO 参数，明确显示实际权限。 |
+| | 11 | 固定最高权限启动 | 用户和同伴通过 Ekko 启动的三种 CLI 均带对应的 bypass 或 YOLO 参数。频道只读显示启动模式。 |
 | | 12 | 自主扩充团队 | 只交代一次 benchmark 目标，Agent 能按需启动十个独立会话并分配不同任务，用户不用逐个开窗口。 |
 | | 13 | 用户关闭、Agent 自退或关闭同伴 | 向指定实例请求正常退出，确认退出后关闭对应终端，其他终端继续工作。 |
 | 身份 | 14 | 注册及项目内去重 | 会话有稳定的哈希 ID，同项目并发抢同名只有一个成功。 |
@@ -83,9 +83,10 @@ flowchart LR
 ```
 
 - 只等待中断生效的必要信号。禁止等上一轮自然结束、进入队列、自动重放或通过厂商原生消息接口代发。历史用于查看，失败后由发送者决定是否重新发送。
-- 每个目标分别显示「打断中 / 已提交 / 已开工 / 未投递」。提交后没有开工证据就停在「已提交」。中断一轮也不代表它启动的外部训练任务已停止。
+- 每个目标分别显示「打断中 / 已提交 / 处理中 / 未投递」。只有 CLI 开始处理才显示「处理中」，任务结果以实际回报为准。中断一轮也不代表它启动的外部训练任务已停止。
 - 人正在操作、有草稿、仍在确认框、同一终端正在接收另一条输入、进程已退出或身份不明时立即报告失败。切回 PowerShell 后禁止继续写入。严禁把两条消息拼进同一输入框。
 - **人工接管优先级最高**。收到用户键盘输入即取消该终端尚未提交的自动操作。保留用户输入，拒绝期间的新打断。为避免半截草稿被覆盖，用户需要确认输入框已清空并主动交还，失败的消息不补发。
+- 扩展按发送者身份标记初始任务和后续消息。用户指令 `[Ekko · USER Pthahnix]` 可取代先前的一次性回报或待命要求。同伴交接 `[Ekko · PEER Reed]` 只在用户授权的任务范围内生效。正文中的引用不会更改来源。
 - 广播会中断全部可投递的在线同伴。`ekko-chat` 要求 Agent 仅在需要全员改变任务时广播，常规进展用 `@Pthahnix`，只需交接时点名。收件后无需自动回复「收到」。
 - 长文本、多行、以斜杠开头的内容需按 CLI 的普通消息输入规则处理。不能可靠识别输入状态就标记失败。关闭请求和普通聊天分开处理。
 
@@ -108,7 +109,7 @@ flowchart LR
 - [Webview](https://code.visualstudio.com/api/extension-guides/webview) 只将主动发送的消息写入频道。用户可查看每条定向交接。Agent 的历史接口按会话 ID 过滤。旧版 Go 公开消息在用户时间线中可读，扩展消息独立存表。同机进程的文件权限仍然有效。
 - [普通终端](https://code.visualstudio.com/api/references/vscode-api#Terminal) 和 [Shell Integration](https://code.visualstudio.com/api/references/vscode-api#TerminalShellIntegration) 无法可靠区分 CLI 草稿、确认框和正在生成的内容。Ekko 通过 [Pseudoterminal](https://code.visualstudio.com/api/references/vscode-api#Pseudoterminal) 挂载自己启动的 Windows ConPTY 进程。两处键盘输入共用人工锁。不会接管手动打开的 PowerShell 或第三方终端。
 - 运行中改名通过名称事件同步。图标从随包提供的 [Codicons](https://code.visualstudio.com/api/references/icons-in-labels) 选取。VS Code 缺少向任意已有终端指定图标的稳定公开接口，换图标时替换显示标签，保留原进程和输入状态。
-- 客户端参数和图片快捷键见[扩展说明](../extension/README.md)。Codex 继承本机模型，Claude 默认 Opus，两者使用 high。Gemini 使用 auto。最高权限仅由用户在可信项目中开启，影响新启动的会话，包含 Agent 启动的同伴。登录、信任与授权提示留给用户。
+- 客户端参数和图片快捷键见[扩展说明](../extension/README.md)。Codex 继承本机模型，Claude 默认 Opus，两者使用 high。Gemini 使用 auto。Ekko 启动的会话一律使用最高权限，包括 Agent 启动的同伴。Codex 跳过审批和沙箱，Claude Code 跳过权限确认，Gemini 使用 YOLO。手动启动的终端保留自己的配置。登录、信任与授权提示留给用户。
 
 ## 同一个聊天窗口中的终端输入
 
