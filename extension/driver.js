@@ -117,10 +117,12 @@ class Driver {
       if (p.phase==='interrupt') {
         if (frame==='idle') this.submit(p)
         else if (frame==='blocked') {
-          if (this.cli==='claude' && !p.cleared && matchesDraft('claude',text,this.lastTask)) {
+          if (modal) return this.cancel('输入框需要确认')
+          if (this.cli==='claude' && matchesDraft('claude',text,this.lastTask)) {
+            if (p.cleared) return
             p.cleared = true
             this.write('\x03')
-          } else if (modal || composer(this.cli,text)) {
+          } else if (composer(this.cli,text)) {
             this.cancel('输入框有草稿或需要确认')
           }
         }

@@ -165,6 +165,7 @@ test('Claude clears only its exact restored automatic task before replacing it',
     d.deliver('B','replace',s=>events.push([s]))
     const line = match ? '[Ekko · A] review' : '[Ekko · A] review human'
     d.screen('blocked','──────\n❯\u00a0'+line+' \n──────\n  ⏵⏵ auto mode on')
+    d.screen('blocked','──────\n❯\u00a0'+line+' \n──────\n  ⏵⏵ auto mode on')
     d.screen('idle')
     assert.deepEqual(writes.slice(1),match?['\x1b','\x03',paste('[Ekko · B] replace')]:['\x1b'])
   }
