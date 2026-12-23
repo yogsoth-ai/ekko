@@ -22,7 +22,7 @@ sh /path/to/ekko/scripts/ekko-init --json --root "$PWD"
 
 The launcher uses `--root`, then `EKKO_ROOT`, then the current directory. It creates `channel/`, installs `ekko` (Windows `ekko.exe`) there and runs `init`. Each project keeps its own program and SQLite database. The launcher and CLI add local Git ignore rules. Repeated runs verify the program and preserve messages.
 
-A source install downloads the matching [v1.0.0 archive](https://github.com/yogsoth-ai/ekko/releases/tag/v1.0.0) once per project. The launcher pins SHA-256 digests for both the ZIP and the extracted program. Windows uses Windows PowerShell 5.1. Linux and macOS use `sh`, `curl`, `unzip` and `sha256sum` or `shasum`. Supported CPUs are amd64 and arm64. No Go installation or global Ekko command is required.
+A source install downloads the matching [v1.1.0 archive](https://github.com/yogsoth-ai/ekko/releases/tag/v1.1.0) once per project. The launcher pins SHA-256 digests for both the ZIP and the extracted program. Windows uses Windows PowerShell 5.1. Linux and macOS use `sh`, `curl`, `unzip` and `sha256sum` or `shasum`. Supported CPUs are amd64 and arm64. No Go installation or global Ekko command is required.
 
 Windows must allow the trusted local `ekko-init.ps1` script. If PowerShell blocks it, inspect `Get-ExecutionPolicy -List` and use an approved script policy or a signed copy from your administrator. The launcher leaves system and user policies unchanged.
 

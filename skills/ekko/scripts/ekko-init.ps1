@@ -50,12 +50,12 @@ if ([IO.File]::Exists($bundle)) {
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
         'AMD64' {
-            $zipHash = '0358f2c992bdc95bd96d9b150baf25e6cc7ff28a67c0790749a4108c87f566b7'
-            $expected = '9f988f0fa7f5a36afa9c1b44acbbe8ab059f8a64b9c1b23898a5420c6d57c378'
+            $zipHash = 'e526ed78f9b886b7a975ebd88393694db306be664cc2f3b0bc8a72b5e51cbb7d'
+            $expected = 'afe385ba7505fd298c1d0835f31399da103880d1b8c97a412d2fddb38df61391'
         }
         'ARM64' {
-            $zipHash = 'cc559d37cd1a7514525c46745197c424105bc622fb0a3f30575a672a12c2e64e'
-            $expected = '2ab90bc6dab26c9f50c2587adfdc9202d345a3134dc8bc4499d49211bfe09d6a'
+            $zipHash = '31b31bf9b5af1e9caec817cfd9b537203cce1f056fce90f1066b468cea84edea'
+            $expected = '936b6ebccc4515d61b1b30f13c0ae7774efa90175ac7af91cff867eeb6a83c40'
         }
         default { throw "Unsupported Windows CPU: $arch" }
     }
@@ -70,7 +70,7 @@ if (![IO.File]::Exists($program)) {
             [IO.File]::Copy($bundle, $candidate)
         } else {
             $zip = Join-Path $stage 'release.zip'
-            $url = "https://github.com/yogsoth-ai/ekko/releases/download/v1.0.0/ekko-windows-$($arch.ToLowerInvariant()).zip"
+            $url = "https://github.com/yogsoth-ai/ekko/releases/download/v1.1.0/ekko-windows-$($arch.ToLowerInvariant()).zip"
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 120
             if ((Get-FileHash -LiteralPath $zip).Hash -ne $zipHash) { throw 'Release SHA256 mismatch' }
             Add-Type -AssemblyName System.IO.Compression.FileSystem

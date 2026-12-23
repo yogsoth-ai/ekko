@@ -68,20 +68,20 @@ else
     case "$(uname -s)/$(uname -m)" in
         Darwin/x86_64)
             asset=ekko-darwin-amd64.zip
-            zip_hash=e2dc5c73944351cf616528fcd9219f91ea3b2e5403582c0f17744d672a917c15
-            expected=a18935eba37d0c5dbd0b7c8f0c2abac84d7351d21702e5c0fe435f71560d7395 ;;
+            zip_hash=9fc8f53b1840ca0ec21f29885e569df33cd65024ff78ba60fe83ecb0e157e41a
+            expected=a0d00d0a0a52789171fa9228a6b01c0630beaefe62e292c8f41ef011d06a7411 ;;
         Darwin/arm64)
             asset=ekko-darwin-arm64.zip
-            zip_hash=6ae839aff739eb5d9fd5784e1766c591ce16d21c5a524a29f0d40fcf4c2304dc
-            expected=0a8b1e512bb7bbec9923394b14c7035f4b8e2b2f3f40ef7144c532a471cac9c2 ;;
+            zip_hash=0fe4bf658c6ade1826b3b5f71f7ddcefae8e7beddedf57d128d1e2330b03be7a
+            expected=327ddd006e499e14dc490da9587dd635b18fa1edfde39648edb89fd77f42bf6b ;;
         Linux/x86_64)
             asset=ekko-linux-amd64.zip
-            zip_hash=ca8a54c8a0ae911c246759daa737d1e0498b42d2a4dde52317b8aa7062597002
-            expected=ad062bfcb5cbaa81bbd51dadf66a66f3446295bc3b4aa43efac0d5097f824853 ;;
+            zip_hash=f1068a4a6d8f21932925bb1b5183c52bac78276eefbe8506b010aa13b0efdddc
+            expected=f47f6d473a0cf043486438e1ead3506bc1c6f73434e8c6a7c4d693483abd7b25 ;;
         Linux/aarch64|Linux/arm64)
             asset=ekko-linux-arm64.zip
-            zip_hash=0cf03a081e95bd43f26ef7e2ead3839498d46f81726fe814ea701dd1058f5969
-            expected=f3ad021026c6639d2e2d97ba86c1d5493a1cf4f06235fde348a87f3fae9612bd ;;
+            zip_hash=1854b7242dedae028fa113c50fcaced65b01cef6aa346d16f3848430f4fc2435
+            expected=80336e79d051e35fa3c6bacb36b6275ec208cfaa2d1cb3d3b3c086796c0312ac ;;
         *) fail 'Expected Linux or macOS on amd64 or arm64' ;;
     esac
 fi
@@ -91,7 +91,7 @@ if [ ! -f "$program" ]; then
     if [ -f "$bundle" ]; then
         cp "$bundle" "$stage/ekko"
     else
-        url=https://github.com/yogsoth-ai/ekko/releases/download/v1.0.0/$asset
+        url=https://github.com/yogsoth-ai/ekko/releases/download/v1.1.0/$asset
         curl -q -fsSL --proto '=https' --max-time 120 -o "$stage/release.zip" "$url"
         [ "$(digest "$stage/release.zip")" = "$zip_hash" ] || fail 'Release SHA256 mismatch'
         unzip -p "$stage/release.zip" ekko/scripts/ekko > "$stage/ekko"
