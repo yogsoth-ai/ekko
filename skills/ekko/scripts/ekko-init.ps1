@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# A parent PowerShell 7 process can pass a module path without Windows PowerShell's utilities.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
 $jsonRequested = $args -ccontains '--json'
 trap {
     if ($jsonRequested) {
