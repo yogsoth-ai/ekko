@@ -70,6 +70,25 @@ test('targeting, user-only reporting, broadcast, stale identity rejection, and n
   assert.throws(()=>room.dispatch('human',{type:'bogus'}))
 })
 
+test('a receipt write failure cannot stop another delivery or a later terminal event',t=>{
+  const {room,spawn,peers}=project(t)
+  const a=spawn('A')
+  spawn('B')
+  let acknowledge
+  peers[0].driver.write=(text,done)=>{peers[0].writes.push(text);acknowledge=done}
+  const update=room.history.update.bind(room.history)
+  room.history.update=(message,id,...args)=>{
+    if(id===a.id)throw Error('database locked')
+    update(message,id,...args)
+  }
+  const result=room.dispatch('human',{type:'say',body:'review'})
+  assert.deepEqual(result.targets,['A','B'])
+  assert.deepEqual(peers.map(p=>p.writes.length),[1,1])
+  acknowledge()
+  for(const {driver} of peers)driver.screen('busy')
+  assert.equal(room.state().messages[0].deliveries[1].status,'working')
+})
+
 test('a closing process loses control before the terminal has finished exiting',t=>{
   const {room,peers,spawn}=project(t)
   const a=spawn('Vega')

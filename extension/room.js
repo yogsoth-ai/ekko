@@ -73,7 +73,8 @@ class Room {
       if(target.id===owner.id) continue
       const notify = (status,reason)=>{
         if (this.closed) return
-        this.history.update(id,target.id,status,reason)
+        try { this.history.update(id,target.id,status,reason) }
+        catch (error) { console.warn('Ekko receipt:',id,target.name,error.message) }
         this.changed()
       }
       try { this.member(target.id).peer.driver.deliver(sender.name,body,notify) }
