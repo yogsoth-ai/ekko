@@ -141,3 +141,40 @@ test('foreign and unsupported databases are rejected without changing them', t =
     assert.deepEqual(readFileSync(file), before)
   }
 })
+
+test('Go v1 messages interleave with new posts for the user only, including after reopening', t => {
+  const root = project()
+  const db = new DatabaseSync(join(root, 'channel', 'ekko.db'))
+  try {
+    db.exec(`
+      PRAGMA application_id=0x454b4b4f;
+      PRAGMA user_version=1;
+      CREATE TABLE agents(id TEXT PRIMARY KEY, name TEXT, active INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY, author TEXT, stamp TEXT, body TEXT);
+      CREATE TABLE mentions(target TEXT, msg INTEGER, PRIMARY KEY(target,msg));
+      INSERT INTO agents VALUES ('a', 'Old', 0), ('b', 'Reader', 0);
+      INSERT INTO messages VALUES (1, 'a', '2026/08/12 01:02:03', '@Reader old');
+      INSERT INTO mentions VALUES ('b', 1);
+    `)
+    const history = new History(root)
+    try {
+      const id = history.append(owner, '@Reed private', [reed])
+      db.exec("INSERT INTO messages VALUES (2, 'a', '2026/12/23 12:00:01', 'later')")
+      const [old, current, later] = history.page()
+      assert.deepEqual(old, {
+        id: 1, author: 'Old', icon: '', stamp: '2026/08/12 01:02:03', body: '@Reader old',
+        deliveries: [{ name: 'Reader', status: '旧版提及', reason: '' }],
+      })
+      assert.ok(current.id === id && old.id < id && later.id > id)
+      assert.equal(later.body, 'later')
+      assert.deepEqual(history.page(vega.id), [])
+      assert.deepEqual(history.page(reed.id), [current])
+      assert.deepEqual(history.page(owner.id, id, 1), [old])
+    } finally {
+      history.close()
+    }
+  } finally {
+    db.close()
+  }
+  assert.deepEqual(open(t, root).page().map(m => m.body), ['@Reader old', '@Reed private', 'later'])
+})

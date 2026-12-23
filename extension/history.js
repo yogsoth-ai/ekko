@@ -68,9 +68,11 @@ class History {
       else if (user_version !== 1) throw new Error('unsupported Ekko schema version ' + user_version)
       db.exec(`
         CREATE TABLE IF NOT EXISTS channel_messages (
-          id INTEGER PRIMARY KEY,
+          id INTEGER PRIMARY KEY, legacy INTEGER UNIQUE,
           stamp TEXT NOT NULL DEFAULT (strftime('%Y/%m/%d %H:%M:%S','now','localtime')),
-          sender TEXT NOT NULL, author TEXT NOT NULL, icon TEXT NOT NULL, body TEXT NOT NULL
+          sender TEXT, author TEXT, icon TEXT, body TEXT,
+          CHECK (legacy IS NOT NULL OR
+            (sender IS NOT NULL AND author IS NOT NULL AND icon IS NOT NULL AND body IS NOT NULL))
         );
         CREATE TABLE IF NOT EXISTS channel_deliveries (
           message INTEGER NOT NULL REFERENCES channel_messages(id),
@@ -87,9 +89,20 @@ class History {
     }
   }
 
+  // Reserve a spot in the timeline for each new Go post. Keep its body and mentions in v1.
+  indexLegacy() {
+    this.db.exec(`
+      INSERT INTO channel_messages(legacy)
+      SELECT id FROM messages
+      WHERE id > COALESCE((SELECT max(legacy) FROM channel_messages), 0)
+      ORDER BY id
+    `)
+  }
+
   append(author, body, targets) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      this.indexLegacy()
       const { lastInsertRowid: id } = this.db.prepare(`
         INSERT INTO channel_messages(sender, author, icon, body) VALUES (?,?,?,?)
       `).run(author.id, author.name, author.icon, body)
@@ -114,8 +127,9 @@ class History {
   }
 
   page(viewerId = owner.id, before = Number.MAX_SAFE_INTEGER, limit = 60) {
+    if (viewerId === owner.id) this.indexLegacy()
     const rows = this.db.prepare(`
-      SELECT id, stamp, author, icon, body FROM channel_messages
+      SELECT id, stamp, author, icon, body, legacy FROM channel_messages
       WHERE id < ? AND (? = 'human' OR sender = ? OR EXISTS (
         SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
       ))
@@ -124,7 +138,22 @@ class History {
     const deliveries = this.db.prepare(`
       SELECT name, status, reason FROM channel_deliveries WHERE message=? ORDER BY rowid
     `)
-    return rows.map(row => ({ ...row, deliveries: deliveries.all(row.id).map(d => ({ ...d })) }))
+    return rows.map(({ legacy, ...row }) => {
+      if (legacy !== null) return this.legacyMessage(row.id, legacy)
+      return { ...row, deliveries: deliveries.all(row.id).map(d => ({ ...d })) }
+    })
+  }
+
+  legacyMessage(id, legacy) {
+    const message = this.db.prepare(`
+      SELECT stamp, name AS author, body FROM messages JOIN agents ON agents.id = messages.author
+      WHERE messages.id = ?
+    `).get(legacy)
+    const targets = this.db.prepare(`
+      SELECT name FROM mentions JOIN agents ON agents.id = mentions.target WHERE msg = ?
+    `).all(legacy)
+    const deliveries = targets.map(({ name }) => ({ name, status: '旧版提及', reason: '' }))
+    return { id, ...message, icon: '', deliveries }
   }
 
   close() {
