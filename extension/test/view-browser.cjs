@@ -195,6 +195,8 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     }
     await draft('@Vega @Vega @Reed 复核')
     assert.match(await run('findElement("#hint").innerText'), /定向 · 2 位/)
+    await draft('~~~sample~~~\n@Vega "D:\\work\\@Reed"')
+    assert.match(await run('findElement("#hint").innerText'), /定向 · 1 位/)
     for (const text of ['＠Reed 复核', '@unknown 复核']) {
       await draft(text)
       assert.match(await run('findElement("#hint").innerText'), /核对/)

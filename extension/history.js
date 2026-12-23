@@ -6,24 +6,7 @@ const { DatabaseSync } = require('node:sqlite')
 
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
 
-function* mentions(body) {
-  let fence = ''
-  for (const line of body.split('\n')) {
-    const marker = line.trimStart().match(/^`{3,}|^~{3,}/)?.[0]
-    if (fence) {
-      if (marker?.startsWith(fence)) fence = ''
-      continue
-    }
-    if (marker) {
-      fence = marker
-      continue
-    }
-    const prose = line
-      .replace(/(`+)[^`]*\1/g, ' ')
-      .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[\w-]+/g, ' ')
-    yield* prose.matchAll(/[@＠][^\s,;:!?()\[\]{}<>，。；：！？（）【】、‘’“”"'`]*/gu)
-  }
-}
+const { mentions } = require('./media/mentions')
 
 function recipients(body, senderId, agents) {
   const byName = new Map([...agents, owner].map(agent => [agent.name, agent]))

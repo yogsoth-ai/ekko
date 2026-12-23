@@ -32,6 +32,17 @@ test('reject the whole send for unknown, malformed or self targets', () => {
   assert.throws(() => recipients('@Pthahnix', owner.id, team), /self/)
 })
 
+test('same-line code fences do not hide later targets and Windows paths cannot add targets', () => {
+  const code = '~'.repeat(3) + 'a' + '~'.repeat(3)
+  const ticks = String.fromCharCode(96).repeat(3)
+  for (const line of [code, ticks + 'sample @林' + ticks]) {
+    assert.deepEqual(recipients(line + '\n@Pthahnix progress', vega.id, team), [owner])
+    assert.throws(() => recipients(line + '\n@Gone progress', vega.id, team), /recipient/)
+  }
+  assert.deepEqual(recipients('@Reed "D:\\data\\@林" "\\\\local\\a b\\@林" "D:/@林"', vega.id, team), [reed])
+  assert.deepEqual(recipients('"@Reed" hello', vega.id, team), [reed])
+})
+
 test('addresses in code or email are literal text', () => {
   const body = 'hi @Reed. me+dev@example.org `@林`\n```js\n@decorator\n```\n~~~\n@Vega\n~~~'
   assert.deepEqual(recipients(body, owner.id, team), [reed])

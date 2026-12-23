@@ -126,6 +126,7 @@ function render(webview, extensionUri) {
       </div>
     </form>
   </dialog>
+  <script nonce="${nonce}" src="${asset('media/mentions.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/chat.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/xterm/lib/xterm.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/addon-fit/lib/addon-fit.js')}"></script>
