@@ -12,11 +12,13 @@ function render(webview, extensionUri) {
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${source}; font-src ${source}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${source}; style-src-elem ${source} 'unsafe-inline'; font-src ${source}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none';">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Ekko · 项目频道</title>
   <link rel="stylesheet" href="${asset('node_modules/@vscode/codicons/dist/codicon.css')}">
   <link rel="stylesheet" href="${asset('media/chat.css')}">
+  <link rel="stylesheet" href="${asset('node_modules/@xterm/xterm/css/xterm.css')}">
+  <link rel="stylesheet" href="${asset('media/native.css')}">
 </head>
 <body>
   <header>
@@ -67,6 +69,15 @@ function render(webview, extensionUri) {
           </div>
         </div>
       </section>
+      <section id="native" aria-label="内嵌终端" hidden>
+        <div class="bar">
+          <i class="codicon codicon-terminal" aria-hidden="true"></i>
+          <strong id="terminalName"></strong><small id="terminalState"></small>
+          <button id="showOriginal" aria-label="打开原终端" title="打开原终端"><i class="codicon codicon-link-external" aria-hidden="true"></i></button>
+          <button id="hideNative" aria-label="收起终端，返回频道" title="收起终端，返回频道"><i class="codicon codicon-close" aria-hidden="true"></i></button>
+        </div>
+        <div id="terminal"></div>
+      </section>
     </div>
   </main>
   <footer>
@@ -113,6 +124,9 @@ function render(webview, extensionUri) {
     </form>
   </dialog>
   <script nonce="${nonce}" src="${asset('media/chat.js')}"></script>
+  <script nonce="${nonce}" src="${asset('node_modules/@xterm/xterm/lib/xterm.js')}"></script>
+  <script nonce="${nonce}" src="${asset('node_modules/@xterm/addon-fit/lib/addon-fit.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/native.js')}"></script>
 </body>
 </html>`
 }

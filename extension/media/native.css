@@ -1,0 +1,25 @@
+#native {
+  display: flex;
+  flex-direction: column;
+  flex: 1.4;
+  min-width: 0;
+  min-height: 0;
+  background: #101317;
+  border-left: 1px solid var(--line);
+}
+#native .bar { padding-inline: 12px; gap: 8px; }
+#native .bar > i { color: var(--mint); }
+#native .bar button { padding: 6px; }
+#terminalState { color: var(--amber); }
+#showOriginal { margin-left: auto; }
+#terminal { flex: 1; min-height: 0; overflow: hidden; margin: 9px; }
+#terminal .xterm { height: 100%; }
+#terminal .xterm:focus-visible { outline: 0; }
+@media (max-width: 1099px) {
+  #canvas:has(#native:not([hidden])) #chat { display: none; }
+  #native { border: 0; }
+}
+@media (max-width: 400px) {
+  #native .bar { padding-inline: 6px; gap: 4px; }
+  #terminalState { display: none; }
+}
