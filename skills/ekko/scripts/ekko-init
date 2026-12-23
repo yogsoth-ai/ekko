@@ -1,2 +1,88 @@
 #!/bin/sh
-exec "$(dirname "$0")/ekko" init
+set -eu
+umask 077
+
+fail() { echo "ekko-init: $*" >&2; exit 1; }
+digest() {
+    if command -v sha256sum >/dev/null; then
+        result=$(sha256sum < "$1")
+    else
+        result=$(shasum -a 256 < "$1")
+    fi
+    printf '%s\n' "${result%% *}"
+}
+
+root=${EKKO_ROOT:-.}
+json=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --json) json=--json ;;
+        --root)
+            shift
+            [ -n "${1:-}" ] || fail 'Expected a path after --root'
+            root=$1 ;;
+        *) fail 'Usage: ekko-init [--root PATH] [--json]' ;;
+    esac
+    shift
+done
+case "$root" in
+    /*) ;;
+    *) root=$PWD/$root ;;
+esac
+channel=$root/channel
+program=$channel/ekko
+ignore=$channel/.gitignore
+bundle=$(dirname "$0")/ekko
+[ ! -L "$channel" ] || fail "Unexpected link at $channel"
+mkdir -p "$channel"
+for path in "$program" "$ignore"; do
+    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+        fail "Unexpected file type at $path"
+    fi
+done
+
+if [ -f "$bundle" ]; then
+    expected=$(digest "$bundle")
+else
+    case "$(uname -s)/$(uname -m)" in
+        Darwin/x86_64)
+            asset=ekko-darwin-amd64.zip
+            zip_hash=e2dc5c73944351cf616528fcd9219f91ea3b2e5403582c0f17744d672a917c15
+            expected=a18935eba37d0c5dbd0b7c8f0c2abac84d7351d21702e5c0fe435f71560d7395 ;;
+        Darwin/arm64)
+            asset=ekko-darwin-arm64.zip
+            zip_hash=6ae839aff739eb5d9fd5784e1766c591ce16d21c5a524a29f0d40fcf4c2304dc
+            expected=0a8b1e512bb7bbec9923394b14c7035f4b8e2b2f3f40ef7144c532a471cac9c2 ;;
+        Linux/x86_64)
+            asset=ekko-linux-amd64.zip
+            zip_hash=ca8a54c8a0ae911c246759daa737d1e0498b42d2a4dde52317b8aa7062597002
+            expected=ad062bfcb5cbaa81bbd51dadf66a66f3446295bc3b4aa43efac0d5097f824853 ;;
+        Linux/aarch64|Linux/arm64)
+            asset=ekko-linux-arm64.zip
+            zip_hash=0cf03a081e95bd43f26ef7e2ead3839498d46f81726fe814ea701dd1058f5969
+            expected=f3ad021026c6639d2e2d97ba86c1d5493a1cf4f06235fde348a87f3fae9612bd ;;
+        *) fail 'Expected Linux or macOS on amd64 or arm64' ;;
+    esac
+fi
+
+if [ ! -f "$program" ]; then
+    stage=$(mktemp -d "$channel/.ekko-XXXXXXXX")
+    trap 'rm -f "$stage/release.zip" "$stage/ekko"; rmdir "$stage"' EXIT
+    trap 'exit 1' HUP INT TERM
+    if [ -f "$bundle" ]; then
+        cp "$bundle" "$stage/ekko"
+    else
+        url=https://github.com/yogsoth-ai/ekko/releases/download/v1.0.0/$asset
+        curl -q -fsSL --proto '=https' --max-time 120 -o "$stage/release.zip" "$url"
+        [ "$(digest "$stage/release.zip")" = "$zip_hash" ] || fail 'Release SHA256 mismatch'
+        unzip -p "$stage/release.zip" ekko/scripts/ekko > "$stage/ekko"
+    fi
+    [ "$(digest "$stage/ekko")" = "$expected" ] || fail 'Binary SHA256 mismatch'
+    chmod 700 "$stage/ekko"
+    ln "$stage/ekko" "$program"
+fi
+[ "$(digest "$program")" = "$expected" ] || fail "SHA256 mismatch at $program"
+if [ ! -f "$ignore" ] || ! grep -Fxq '/ekko' "$ignore"; then
+    printf '\n/ekko\n' >> "$ignore"
+fi
+"$program" $json --root "$root" init
