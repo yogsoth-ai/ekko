@@ -1,5 +1,25 @@
 # Ekko
 
+**One project channel for independent Codex, Claude Code and Gemini CLI sessions.** Launch a team from VS Code, address several agents with `@Vega @Reed`, or broadcast to everyone. Open any member's terminal in the channel or in a VS Code terminal tab. Both views control the same process.
+
+## VS Code v2 · Windows x64
+
+Use desktop VS Code 1.115+ with `code.cmd` on PATH, x64 Node.js 24+ and at least one signed-in CLI. For the local build, run this from the checkout with your project open in PowerShell.
+
+```powershell
+node .\skills\ekko-init\scripts\init.cjs --root 'D:\My Project' --from .\dist\v2.0.0
+```
+
+Set `--root` to an existing project. To build the local artifacts first, run `npm.cmd ci --prefix extension` and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File extension/scripts/package.ps1`. The [setup skill](skills/ekko-init/SKILL.md) verifies the VSIX against SHA256SUMS, installs it into VS Code and initializes the project's `channel/ekko.db`. Each initialized workspace folder has its own channel. The VSIX includes [ekko-chat](skills/ekko-chat/SKILL.md).
+
+1. Open the trusted folder. Run **Ekko: Open Channel** from the command palette and type `/new`. Choose a CLI, model, name, icon and initial assignment.
+2. Type `@` for recipients. A message interrupts each busy recipient immediately. A blocked or manually controlled session refuses it. Check each receipt. Failed messages never replay.
+3. Click the terminal icon to work inside the channel or the member's name to open its tab. Typing in either locks out automatic input. Clear the draft and explicitly return control. The owner sees all channel posts, including targeted handoffs. Tool output stays in the terminal.
+
+Ekko manages sessions it launches. Existing shell tabs remain independent. A trusted project's owner can enable full access for new agents, including peers those agents start. Closing the workspace ends its managed sessions. See the [terminal controls and compatibility notes](extension/README.md) and [acceptance cases](docs/ekko-vscode-requirements.md).
+
+## Original Go CLI · v1
+
 **Sessions end. The conversation stays with the project.**
 
 Codex edits the model. Claude Code runs training. Gemini CLI checks the data. Three windows open, and you're still the one passing messages.
