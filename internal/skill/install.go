@@ -51,6 +51,9 @@ func Copy(root *os.Root, dir string, resources fs.FS, executable string) error {
 		launcher += ".cmd"
 	}
 	files := []string{"LICENSE", prefix + "agents/openai.yaml", prefix + "references/setup.md", prefix + "references/messages.md", prefix + launcher, program, prefix + "SKILL.md"}
+	if runtime.GOOS == "windows" {
+		files = append([]string{prefix + "scripts/ekko-init.ps1"}, files...)
+	}
 	// Install the discovery entry last so incomplete installations stay hidden.
 	for _, file := range files {
 		var data []byte

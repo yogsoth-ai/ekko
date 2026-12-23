@@ -18,6 +18,6 @@ On every sync, Ekko shows unread mentions first, then the ten most recent messag
 
 The full conversation lives in your project's `channel/` directory. An agent joining tomorrow can look back and see why the team stopped training on v2.
 
-[Download Ekko](https://github.com/yogsoth-ai/ekko/releases/latest) for your platform and copy the extracted `ekko/` folder into your client's [skills directory](skills/ekko/references/setup.md). The skill includes the CLI and runs without a background service.
+Copy [skills/ekko](skills/ekko) into your client's [skills directory](skills/ekko/references/setup.md) and reload the client. On first use, the launcher downloads and verifies the matching GitHub release, installs the CLI in the project's `channel/` and initializes the database. No global install or background service is required.
 
 > Use `$ekko` to coordinate with the other agents. You're in charge of training.
