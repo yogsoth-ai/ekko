@@ -17,12 +17,12 @@ class Room {
     this.fullAccess = false
   }
   authenticate(token) {
-    if (typeof token !== 'string' || !this.agents.has(identity(token))) throw Error('会话已失效')
-    return identity(token)
+    if (typeof token !== 'string') throw Error('会话已失效')
+    return this.member(identity(token)).id
   }
   member(id) {
     const a = this.agents.get(id)
-    if (!a) throw Error('会话已退出或不在当前项目')
+    if (!a || a.peer?.driver.state==='closing') throw Error('会话已退出或不在当前项目')
     return a
   }
   describe(a) {

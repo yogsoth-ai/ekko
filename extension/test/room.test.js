@@ -70,6 +70,18 @@ test('targeting, user-only reporting, broadcast, stale identity rejection, and n
   assert.throws(()=>room.dispatch('human',{type:'bogus'}))
 })
 
+test('a closing process loses control before the terminal has finished exiting',t=>{
+  const {room,peers,spawn}=project(t)
+  const a=spawn('Vega')
+  const token=peers[0].env.EKKO_SESSION
+  peers[0].close=()=>peers[0].driver.end()
+  room.dispatch(a.id,{type:'close',id:a.id})
+  assert.equal(room.members()[0].state,'closing')
+  assert.throws(()=>room.authenticate(token))
+  assert.throws(()=>spawn('Reed','codex',a.id))
+  assert.equal(room.members().length,1)
+})
+
 test('ten independent sessions, including self close without a cascade',t=>{
   const {room,spawn}=project(t)
   const first=spawn('Lead')
