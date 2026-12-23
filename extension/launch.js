@@ -39,4 +39,10 @@ function launch({cli,model='',prompt=''},fullAccess) {
     (prompt?'\nTask:\n'+prompt:'Check members and wait for a task.'))
   return {args,model:model||'default',effort:cli==='gemini'?'auto':'high'}
 }
-module.exports = {launch,executable,icons,clients}
+function nodePath() {
+  const node=process.env.PATH.split(path.delimiter).map(p=>p.replace(/^"|"$/g,'')).filter(p=>path.isAbsolute(p))
+    .map(p=>path.join(p,'node.exe')).find(p=>fs.statSync(p,{throwIfNoEntry:false})?.isFile())
+  if(!node) throw Error('请安装 Node.js 24+ 并重启 VS Code')
+  return node
+}
+module.exports = {launch,executable,icons,clients,nodePath}
