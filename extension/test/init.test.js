@@ -145,3 +145,67 @@ test('download uses the pinned release and checks status before attempting insta
   await bootstrap({ root }, { request, install: vsix => assert.deepEqual(fs.readFileSync(vsix), bytes) })
   assert.ok(fs.existsSync(file))
 })
+
+const { spawnSync } = require('node:child_process')
+const script = require.resolve('../../skills/ekko-init/scripts/init.cjs')
+
+function run(args, env) {
+  return spawnSync(process.execPath, [script, ...args], { env, encoding: 'utf8', windowsHide: true })
+}
+
+test('the command requires explicit, unambiguous project and release paths', t => {
+  const { root } = project(t)
+  for (const args of [[], ['--root'], ['--root', ''], ['--root', root, '--from', ''],
+    ['--root', root, '--root', root], ['--root', root, '--typo', root]]) {
+    const result = run(args, { PATH: '' })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /--root|--from|--typo/)
+  }
+  assert.deepEqual(fs.readdirSync(root), [])
+})
+
+test('Windows CLI installs in an isolated profile with literal arguments and reports available agents',
+  { skip: process.platform !== 'win32' || process.arch !== 'x64' }, t => {
+    const { root, file } = project(t)
+    const from = project(t).root
+    fs.writeFileSync(path.join(from, asset), bytes)
+    fs.writeFileSync(path.join(from, 'SHA256SUMS'), entry)
+    const home = project(t).root
+    const bin = path.join(home, 'bin')
+    const cli = path.join(home, 'b0a88f1ae0', 'resources', 'app', 'out', 'cli.js')
+    fs.mkdirSync(bin)
+    fs.mkdirSync(path.dirname(cli), { recursive: true })
+    fs.writeFileSync(path.join(bin, 'code.cmd'), String.raw`"%~dp0..\Code.exe" "%~dp0..\b0a88f1ae0\resources\app\out\cli.js" %*`)
+    fs.copyFileSync(process.execPath, path.join(home, 'Code.exe'))
+    fs.writeFileSync(path.join(bin, 'codex.cmd'), '')
+    fs.writeFileSync(cli, `
+      const fs = require('node:fs')
+      const args = process.argv.slice(2)
+      if (process.env.ELECTRON_RUN_AS_NODE !== '1') process.exit(2)
+      if (args.includes('--install-extension')) {
+        const vsix = args[args.indexOf('--install-extension') + 1]
+        fs.writeFileSync(process.env.RECORD, JSON.stringify({ args, data: fs.readFileSync(vsix, 'utf8') }))
+      } else if (args.includes('--version')) console.log('1.151.0\\nx\\nx64')
+      else if (args.includes('--list-extensions')) console.log('yogsoth-ai.ekko@2.0.0')
+      else process.exit(3)
+    `)
+    const env = {
+      PATH: bin, TEMP: home, TMP: home, RECORD: path.join(home, 'args.json'),
+      EKKO_USER_DATA_DIR: path.join(home, '%TEMP% & (local) !'),
+      EKKO_EXTENSIONS_DIR: path.join(home, '扩展 ^ & 100%'),
+    }
+    const args = ['--root', root, '--from', from]
+    const result = run(args, env)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /codex.*found/i)
+    assert.match(result.stdout, /gemini.*missing/i)
+    assert.ok(result.stdout.includes(file))
+    const record = JSON.parse(fs.readFileSync(env.RECORD, 'utf8'))
+    assert.equal(record.data, 'abc')
+    for (const [key, value] of [['--user-data-dir', env.EKKO_USER_DATA_DIR], ['--extensions-dir', env.EKKO_EXTENSIONS_DIR]]) {
+      assert.ok(record.args.includes(key))
+      assert.equal(record.args[record.args.indexOf(key) + 1], value)
+    }
+    assert.ok(fs.existsSync(file))
+    assert.equal(run(args, env).status, 0)
+  })

@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { createHash } = require('node:crypto')
+const { execFileSync } = require('node:child_process')
 const { DatabaseSync } = require('node:sqlite')
 
 // Shared disk format from internal/chat/database.go. The skill runs independently of the Go CLI.
@@ -145,6 +146,91 @@ async function bootstrap({ root, from }, { install, request = fetch }) {
     fs.rmSync(temp, { recursive: true, force: true })
   }
   return initialize(root)
+}
+
+function options(args) {
+  const values = {}
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i]
+    const value = args[i + 1]
+    const key = flag.slice(2)
+    if (!['--root', '--from'].includes(flag) || key in values || !value?.trim() || value.startsWith('--')) {
+      throw new Error('Usage: node init.cjs --root PATH [--from DIR]')
+    }
+    values[key] = path.resolve(value)
+  }
+  if (!values.root) throw new Error('Missing --root PATH')
+  return values
+}
+
+function onPath(...names) {
+  for (const part of (process.env.PATH || '').split(path.delimiter)) {
+    const directory = part.replace(/^"(.*)"$/, '$1')
+    if (!path.isAbsolute(directory)) continue
+    for (const name of names) {
+      const file = path.join(directory, name)
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file
+    }
+  }
+}
+
+function vscode() {
+  // Follow the installed launcher's versioned cli.js path without interpreting CMD syntax.
+  const launcher = onPath('code.cmd')
+  if (!launcher) throw new Error('Add the VS Code bin directory to PATH (code.cmd missing)')
+  const home = path.dirname(path.dirname(launcher))
+  const exe = path.join(home, 'Code.exe')
+  const match = fs.readFileSync(launcher, 'utf8').match(/"%~dp0\.\.\\((?:[\da-f]+\\)?resources\\app\\out\\cli\.js)"/i)
+  if (!match) throw new Error('Unrecognized VS Code launcher: ' + launcher)
+  const cli = path.join(home, match[1])
+  const profile = []
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+  delete env.VSCODE_DEV
+  delete env.VSCODE_IPC_HOOK_CLI
+  if (env.EKKO_USER_DATA_DIR) profile.push('--user-data-dir', path.resolve(env.EKKO_USER_DATA_DIR))
+  if (env.EKKO_EXTENSIONS_DIR) profile.push('--extensions-dir', path.resolve(env.EKKO_EXTENSIONS_DIR))
+  function code(...args) {
+    return execFileSync(exe, [cli, ...profile, ...args], {
+      env, windowsHide: true, encoding: 'utf8', timeout: 120000,
+    })
+  }
+  const version = code('--version')
+  const [number, , arch] = version.trim().split(/\r?\n/)
+  const [, minor] = number.match(/^1\.(\d+)\./) || []
+  if (!minor || Number(minor) < 115 || arch !== 'x64') {
+    throw new Error('Expected VS Code 1.115+ x64, found ' + version.trim())
+  }
+  console.log('VS Code ' + number + ' ' + arch)
+  return vsix => {
+    code('--install-extension', vsix, '--force')
+    const extensions = code('--list-extensions', '--show-versions').split(/\r?\n/)
+    if (!extensions.includes('yogsoth-ai.ekko@2.0.0')) {
+      throw new Error('VS Code did not report yogsoth-ai.ekko@2.0.0 after installation')
+    }
+  }
+}
+
+async function main(args) {
+  const config = options(args)
+  if (process.platform !== 'win32' || process.arch !== 'x64' || parseInt(process.versions.node) < 24) {
+    throw new Error('Requires Windows x64 and Node.js 24+ x64')
+  }
+  const install = vscode()
+  for (const name of ['codex', 'claude', 'gemini']) {
+    const cli = onPath(name + '.exe', name + '.cmd')
+    console.log(name + (cli ? ' found on PATH: ' + cli : ' missing from PATH'))
+  }
+  const file = await bootstrap(config, { install })
+  console.log('Verified and installed yogsoth-ai.ekko@2.0.0')
+  console.log('Channel ready: ' + file)
+  console.log('Open this project in VS Code and run Ekko: Open Channel.')
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(error => {
+    console.error('ekko-init: ' + error.message)
+    process.exitCode = 1
+  })
 }
 
 module.exports = { initialize, bootstrap }
