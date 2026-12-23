@@ -12,7 +12,7 @@ const {run}=require('../../skills/ekko-chat/scripts/ekko.cjs')
 const clients=['codex','claude','gemini']
 
 // Only local test endpoints and disposable CLI homes. No real model requests.
-for(const cli of clients)test(cli+' accepts three senders, interrupting the preceding request', {timeout:65000}, async t=>{
+for(const cli of clients)test(cli+' accepts three peers and the human, interrupting the preceding request', {timeout:65000}, async t=>{
   async function until(condition,label) {
     const deadline=Date.now()+18000
     while(!condition() && !s.done && Date.now()<deadline)await delay(80)
@@ -26,6 +26,7 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
   for(const k of ['SystemRoot','ComSpec','TEMP','TMP','PATH','PATHEXT','WINDIR','PROGRAMFILES','PROGRAMDATA','SystemDrive','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE'])if(process.env[k])env[k]=process.env[k]
   const args=[...prefix]
   const requests=new Set()
+  const claudeTurns=new Map()
   const server=http.createServer((req,res)=>{
     const data=[]
     req.on('data',d=>data.push(d))
@@ -33,6 +34,11 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
       const content=Buffer.concat(data).toString()
       const labels=content.match(/ekko-fixture-[a-z]+/g) || []
       if (labels.length) {
+        if(cli==='claude'){
+          const last=JSON.parse(content).messages?.findLast(m=>m.role==='user')
+          const tags=JSON.stringify(last?.content??'').match(/ekko-fixture-[a-z]+/g) || []
+          for(const label of tags)claudeTurns.set(label,tags)
+        }
         for(const label of labels)requests.add(label)
         return
       }
@@ -98,11 +104,13 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
   await delay(1000)
   await until(()=>requests.has('ekko-fixture-start') && s.driver.state==='busy','initial prompt')
   const pid=s.pid
-  for(const sender of clients){
+  for(const sender of [...clients,'human']){
     const tag='ekko-fixture-'+sender
-    const result=await run(['say','@Receiver '+tag+'\nseed 17'],senders[sender])
+    const body='@Receiver '+tag+'\nseed 17'
+    const result=sender==='human'?room.dispatch('human',{type:'say',body}):await run(['say',body],senders[sender])
     assert.deepEqual(result.targets,['Receiver'])
     await until(()=>requests.has(tag),sender+' to '+cli)
+    if(cli==='claude')assert.deepEqual(claudeTurns.get(tag),[tag],'Claude must receive the new task alone')
     await until(()=>s.driver.state==='busy','busy')
     assert.equal(s.pid,pid)
     assert.equal(room.state().messages.at(-1).deliveries[0].status,'working')

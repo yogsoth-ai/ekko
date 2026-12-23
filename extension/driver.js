@@ -85,6 +85,7 @@ class Driver {
     this.pending = null
     clearTimeout(this.timer)
     clearTimeout(this.enter)
+    clearTimeout(this.settle)
     return pending
   }
   cancel(reason) {
@@ -128,8 +129,16 @@ class Driver {
     if (p && !this.manual) {
       const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
       if (p.phase==='interrupt') {
-        if (frame==='idle') this.submit(p)
-        else if (frame==='blocked') {
+        clearTimeout(this.settle)
+        if (frame==='idle') {
+          // Claude may paint an empty row before it restores the interrupted input.
+          if(this.cli==='claude' && this.lastTask && !p.cleared) {
+            this.settle=setTimeout(()=>{
+              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p,true)
+            },120)
+            this.settle.unref()
+          } else this.submit(p)
+        } else if (frame==='blocked') {
           if (modal) return this.cancel('输入框需要确认')
           if (this.cli==='claude' && matchesDraft('claude',text,this.lastTask)) {
             if (p.cleared) return
@@ -140,7 +149,8 @@ class Driver {
           }
         }
       } else if (p.phase==='paste') {
-        if (matchesDraft('gemini',text,p.text)) {
+        if (matchesDraft(this.cli,text,p.text)) {
+          if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
             // Gemini CLI ignores Enter during the first 40 ms after a paste.
             this.enter = setTimeout(()=>{
@@ -151,7 +161,7 @@ class Driver {
         } else {
           clearTimeout(this.enter)
           this.enter = null
-          if (modal || (frame==='blocked' && composer('gemini',text))) this.cancel('无法确认粘贴内容')
+          if (modal || (frame==='blocked' && composer(this.cli,text))) this.cancel('无法确认粘贴内容')
         }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
@@ -171,8 +181,8 @@ class Driver {
       this.changed()
     })
   }
-  submit(p) {
-    if (this.cli==='gemini') {
+  submit(p, verify=false) {
+    if (this.cli==='gemini' || verify) {
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)

@@ -200,6 +200,34 @@ test('Gemini commits only a verified paste after the CLI paste guard and never a
     assert.equal(events.at(-1)[0],manual?'failed':'submitted')
   }
 })
+test('a transient empty Claude composer after Escape cannot merge old and new requests',async()=>{
+  for (const restore of ['auto','draft','manual','empty','merged']) {
+    const {d,deliver,writes}=mock('claude')
+    d.screen('idle')
+    deliver()
+    d.screen('busy')
+    d.deliver('B','replace',()=>{})
+    d.screen('idle')
+    assert.deepEqual(writes.slice(1),['\x1b'])
+    if (restore==='auto' || restore==='draft') {
+      const draft=restore==='auto'?'[Ekko · A] review':'human draft'
+      d.screen('blocked','──────\n❯ '+draft+'\n──────\n  ⏵⏵ bypass permissions on')
+      d.screen('idle')
+    }
+    if(restore==='manual') { d.input('x'); d.release() }
+    await new Promise(resolve=>setTimeout(resolve,200))
+    const after=writes.slice(2)
+    if (restore==='empty' || restore==='merged') {
+      assert.deepEqual(after,[paste('[Ekko · B] replace').slice(0,-1)])
+      const extra=restore==='merged'?'[Ekko · A] review':''
+      d.screen('blocked','──────\n❯ '+extra+'[Ekko · B] replace\n──────\n  ⏵⏵ bypass permissions on')
+      assert.deepEqual(writes.slice(3),extra?[]:['\r'])
+      assert.equal(d.state,extra?'blocked':'submitting')
+    } else assert.deepEqual(after,restore==='auto'?['\x03',paste('[Ekko · B] replace')]:restore==='manual'?['x']:[])
+    d.end()
+  }
+})
+
 test('Claude clears only its exact restored automatic task before replacing it',()=>{
   for(const match of [true,false]){
     const {d,deliver,writes,events}=mock('claude')
