@@ -36,6 +36,9 @@ test('addresses in code or email are literal text', () => {
   const body = 'hi @Reed. me+dev@example.org `@林`\n```js\n@decorator\n```\n~~~\n@Vega\n~~~'
   assert.deepEqual(recipients(body, owner.id, team), [reed])
   assert.deepEqual(recipients('`@Reed` me@example.com', lin.id, team), [vega, reed])
+  assert.deepEqual(recipients('``@Vega`` @Reed，联系 test@example.com', owner.id, team), [reed])
+  assert.deepEqual(recipients('讨论 @Reed 条目，`＠123`', owner.id, team), [reed])
+  assert.throws(() => recipients('@Reed.user@example.org', lin.id, team), /recipient/)
 })
 
 function project() {

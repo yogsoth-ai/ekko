@@ -18,7 +18,9 @@ function* mentions(body) {
       fence = marker
       continue
     }
-    const prose = line.replace(/`[^`]*`/g, ' ').replace(/[\w.+-]+@[\w.-]+\.[\w-]+/g, ' ')
+    const prose = line
+      .replace(/(`+)[^`]*\1/g, ' ')
+      .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[\w-]+/g, ' ')
     yield* prose.matchAll(/[@＠][^\s,;:!?()\[\]{}<>，。；：！？（）【】、‘’“”"'`]*/gu)
   }
 }
