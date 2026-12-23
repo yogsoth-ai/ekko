@@ -5,16 +5,22 @@
 const prompts = {
   codex: /^\s*›\s*(?:Ask Codex to do anything|Write tests for @filename|Explain this codebase|Implement \{feature\}|Find and fix a bug in @filename|Summarize recent commits|Run \/review on my current changes|Improve documentation in @filename)?\s*$/i,
   claude: /^\s*❯\s*(?:Try ["“].*["”])?\s*$/i,
-  gemini: /^[\s│┃]*[>❯]\s*(?:Type your message.*)?[\s│┃]*$/i
+  gemini: /^[\s│┃]*[>❯*]\s*(?:Type your message.*)?[\s│┃]*$/i
 }
 const approval = /trust (?:the files|this |folder)|do you trust|allow this|enter to (?:confirm|select)|select an option|yes, proceed|(?:would you like|do you want) to (?:run|allow|proceed)|permission required|sign in to|waiting for (?:your )?approval|^\s*(?:[❯›>]\s*)?\d+[.)]\s*(?:approve|deny|allow|reject|yes|no)\b/im
 const busy = /\besc(?:ape)? (?:to )?(?:interrupt|cancel|stop)\b/i
+
+function geminiPrompt(rows, i, end=i+1) {
+  if (/^[\s│┃]*[>❯]/.test(rows[i])) return true
+  return /^\s*\*/.test(rows[i]) && /^\s*YOLO\b/.test(rows[i-2]) &&
+    /^\s*▄{3,}/.test(rows[i-1]) && /^\s*▀{3,}/.test(rows[end]) && rows[end+1]?.includes('/model')
+}
 
 function classify(cli, text, cursor) {
   const rows = text.trimEnd().split(/\r?\n/)
   const tail = rows.slice(-12)
   if (approval.test(tail.join('\n'))) return 'blocked'
-  const index = rows.findLastIndex(line=>/^[\s│┃]*[›❯>]/.test(line))
+  const index = rows.findLastIndex((line,i)=>cli==='gemini' ? geminiPrompt(rows,i) : /^[\s│┃]*[›❯>]/.test(line))
   if (index < 0) return tail.length === 1 && busy.test(tail[0]) ? 'busy' : 'blocked'
   if (index < rows.length - 7 || !prompts[cli]?.test(rows[index])) return 'blocked'
   // Gemini may park the cursor in the footer after redrawing a cancelled request.
@@ -37,10 +43,10 @@ function composer(cli, text) {
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
-  const start = lines.slice(0,end).findLastIndex(line=>cli==='claude' ? /^\s*❯/.test(line) : /^\s*>/.test(line))
+  const start = lines.slice(0,end).findLastIndex((line,i)=>cli==='claude' ? /^\s*❯/.test(line) : geminiPrompt(lines,i,end))
   if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
   if (cli==='gemini' && end===start+1 && prompts.gemini.test(lines[start])) return ''
-  return lines.slice(start,end).join('\n').replace(/^\s*[❯>]\s*/, '').trim()
+  return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
 const compact = s=>s.replace(/\s+/gu,'')
 function matchesDraft(cli, text, expected) {
@@ -91,7 +97,7 @@ class Driver {
   input(data) {
     if (!data || this.ended) return
     this.manual = true
-    if (!this.trustMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
+    if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
     const pending = this.clear()
     this.write(data)
     this.changed()
@@ -115,8 +121,9 @@ class Driver {
     const before = this.state
     this.frame = frame
     if (frame==='busy' || frame==='idle') this.starting = false
-    this.trustMenu = this.starting && frame==='blocked' && text.includes('Trust this folder?') &&
-      text.includes('Yes, I trust this folder') && text.includes('enter to confirm')
+    this.startupMenu = this.starting && frame==='blocked' && text.includes('enter to confirm') && (
+      (text.includes('Trust this folder?') && text.includes('Yes, I trust this folder')) ||
+      (text.includes('WARNING: Claude Code running in Bypass Permissions mode') && text.includes('Yes, I accept')))
     const p = this.pending
     if (p && !this.manual) {
       const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))

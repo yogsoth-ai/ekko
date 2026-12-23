@@ -46,6 +46,28 @@ test('Claude trust navigation still takes control and preserves an untouched lau
   }
 })
 
+test('the Claude bypass warning requires manual input and only preserves an untouched initial task',()=>{
+  const initialTask='original assignment'
+  const menu='WARNING: Claude Code running in Bypass Permissions mode\n❯ No, exit\n Yes, I accept\n enter to confirm · esc to cancel'
+  for(const key of ['\x1b[B','x']){
+    const writes=[]
+    const d=new Driver('claude',data=>writes.push(data),()=>{},{initialTask})
+    d.screen(classify('claude',menu),menu)
+    assert.equal(d.state,'blocked')
+    d.deliver('PEER A','skip',()=>{})
+    assert.deepEqual(writes,[])
+    d.input(key)
+    d.input('\r')
+    assert.equal(d.state,'manual')
+    d.screen('busy')
+    d.release()
+    d.deliver('USER Pthahnix','stop',()=>{})
+    d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ bypass permissions on')
+    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    d.end()
+  }
+})
+
 test('the first human key cancels every remaining automatic write, even after release', () => {
   const {d,writes,events,deliver}=mock()
   d.screen('busy')
@@ -202,6 +224,27 @@ test('a historical prompt, unknown draft or missing PTY does not authorize a wri
   d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review extra\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
   assert.equal(d.state,'blocked')
   assert.equal(writes.length,1)
+})
+
+test('Gemini YOLO only recognizes a star in the active input box and confirms the exact paste',async()=>{
+  const box=value=>' YOLO Ctrl+Y\n▄▄▄▄▄▄\n *   '+value+'\n▀▀▀▀▀▀\n workspace /model\n demo Auto'
+  const idle=box('Type your message or @path/to/file')
+  const working='Thinking... (esc to cancel, 18s)\n'+idle
+  assert.equal(classify('gemini',working,3),'busy')
+  assert.equal(classify('gemini',idle,5),'idle')
+  assert.equal(classify('gemini',box('unfinished'),2),'blocked')
+  assert.equal(classify('gemini','*   Type your message or @path/to/file',0),'blocked')
+  assert.equal(classify('gemini',idle.replace(' YOLO Ctrl+Y','unknown'),2),'blocked')
+  assert.equal(classify('gemini',idle.replace('▄▄▄▄▄▄',''),2),'blocked')
+  assert.equal(classify('gemini',idle.replace('/model',''),2),'blocked')
+  const {d,writes}=mock('gemini')
+  d.screen('busy',working)
+  d.deliver('PEER A','review\nseed 17',()=>{})
+  d.screen('idle',idle)
+  d.screen('blocked',box('[Ekko · PEER A] review\n   seed 17'))
+  await new Promise(resolve=>setTimeout(resolve,100))
+  assert.deepEqual(writes,['\x1b','\x1b[200~[Ekko · PEER A] review\nseed 17\x1b[201~','\r'])
+  d.end()
 })
 
 test('Gemini redraws its history before the active composer on cancellation',()=>{

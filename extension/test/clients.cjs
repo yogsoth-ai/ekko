@@ -79,16 +79,21 @@ for(const cli of clients)test(cli+' accepts three senders, interrupting the prec
     const b=s.screen.buffer.active
     return Array.from({length:s.screen.rows},(_,i)=>b.getLine(b.baseY+i)?.translateToString(true)).join('\n').trimEnd()
   }
-  await until(()=>requests.has('ekko-fixture-start')||text().includes('Yes, I trust this folder'),'startup')
-  if(cli==='claude' && text().includes('Yes, I trust this folder')){
-    await delay(650)
-    if(/❯\s*No, exit/.test(text()))s.input('\x1b[B')
-    await until(()=>/❯\s*Yes, I trust this folder/.test(text()),'test folder choice')
-    await delay(250)
-    assert.match(text(),/❯\s*Yes, I trust this folder/)
-    s.input('\r')
-    await delay(1500)
-    s.driver.release()
+  if(cli==='claude') {
+    // Simulate the human's first-run choices only in this disposable offline profile.
+    for(const [title,option] of [['Trust this folder?',/❯\s*Yes, I trust this folder/],['WARNING: Claude Code running in Bypass Permissions mode',/❯\s*Yes, I accept/]]) {
+      await until(()=>requests.has('ekko-fixture-start')||text().includes(title)||text().includes('Yes, I accept'),'startup')
+      if(!text().includes(title))continue
+      await delay(650)
+      assert.equal(s.driver.state,'blocked')
+      if(/❯\s*No, exit/.test(text()))s.input('\x1b[B')
+      await until(()=>option.test(text()),title)
+      await delay(250)
+      assert.match(text(),option)
+      s.input('\r')
+      await delay(1500)
+      s.driver.release()
+    }
   }
   await delay(1000)
   await until(()=>requests.has('ekko-fixture-start') && s.driver.state==='busy','initial prompt')
