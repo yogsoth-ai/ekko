@@ -2,6 +2,8 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
+const { createHash } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 
 // Shared disk format from internal/chat/database.go. The skill runs independently of the Go CLI.
@@ -113,4 +115,29 @@ function initialize(root) {
   return file
 }
 
-module.exports = { initialize }
+const asset = 'ekko-win32-x64.vsix'
+
+async function bootstrap({ root, from }, { install }) {
+  inspectProject(root)
+  const sums = fs.readFileSync(path.join(from, 'SHA256SUMS'), 'utf8')
+  const entries = sums.split(/\r?\n/).filter(line => line.endsWith('  ' + asset))
+  if (entries.length !== 1 || !/^[a-fA-F0-9]{64}  \S+$/.test(entries[0])) {
+    throw new Error('Expected one SHA256SUMS entry for ' + asset)
+  }
+  const bytes = fs.readFileSync(path.join(from, asset))
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  if (hash !== entries[0].slice(0, 64).toLowerCase()) {
+    throw new Error('SHA256 mismatch for ' + asset)
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ekko-install-'))
+  try {
+    const vsix = path.join(temp, asset)
+    fs.writeFileSync(vsix, bytes, { flag: 'wx' })
+    await install(vsix)
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+  return initialize(root)
+}
+
+module.exports = { initialize, bootstrap }

@@ -90,3 +90,43 @@ test('initialize rejects invalid roots, linked channels and unsafe project files
   assert.equal(fs.existsSync(file), false)
   assert.equal(fs.readFileSync(file + '-wal', 'utf8'), 'do not overwrite')
 })
+
+const asset = 'ekko-win32-x64.vsix'
+const bytes = Buffer.from('abc')
+const checksum = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+const entry = checksum + '  ' + asset
+const { bootstrap } = require('../../skills/ekko-init/scripts/init.cjs')
+
+test('offline installation refuses corrupt packages and missing or duplicate checksum entries', async t => {
+  const { root, channel } = project(t)
+  const from = project(t).root
+  fs.writeFileSync(path.join(from, asset), bytes)
+  for (const sums of ['bad  ' + asset, entry + '.bak', entry + '\n' + entry, '0'.repeat(64) + '  ' + asset]) {
+    fs.writeFileSync(path.join(from, 'SHA256SUMS'), sums)
+    await assert.rejects(bootstrap({ root, from }, { install: assert.fail }), /SHA256/)
+    assert.equal(fs.existsSync(channel), false)
+  }
+})
+
+test('only the verified bytes reach the installer and failed installation leaves no channel', async t => {
+  const { root, channel, file } = project(t)
+  const from = project(t).root
+  const source = path.join(from, asset)
+  fs.writeFileSync(source, bytes)
+  fs.writeFileSync(path.join(from, 'SHA256SUMS'), entry + '\r\n' + checksum + '  ekko-init.zip\r\n')
+  let staged
+  const install = vsix => {
+    staged = vsix
+    assert.equal(path.basename(vsix), asset)
+    fs.writeFileSync(source, 'changed')
+    assert.deepEqual(fs.readFileSync(vsix), bytes)
+    throw new Error('install refused')
+  }
+  await assert.rejects(bootstrap({ root, from }, { install }), /install refused/)
+  assert.equal(fs.existsSync(staged), false)
+  assert.equal(fs.existsSync(channel), false)
+  fs.writeFileSync(source, bytes)
+  await bootstrap({ root, from }, { install: vsix => { staged = vsix } })
+  assert.equal(fs.existsSync(file), true)
+  assert.equal(fs.existsSync(staged), false)
+})
