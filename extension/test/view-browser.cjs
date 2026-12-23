@@ -101,6 +101,28 @@ const room = {
   ],
 }
 
+if (process.env.EKKO_PREVIEW) test('render the project channel with sample benchmark data',async t=>{
+  const {run,call,host}=await page(t)
+  await call('Emulation.setDeviceMetricsOverride',{width:1250,height:850,deviceScaleFactor:1,mobile:false})
+  const post=(id,time,author,body,...names)=>({
+    id, stamp:'2026/12/23 '+time, author, body, icon:room.agents.find(a=>a.name===author)?.icon||'',
+    deliveries:names.map(name=>({name,status:name==='Pthahnix'?'delivered':'working'}))
+  })
+  await host({...room, project:'llm-eval · 演示数据',
+    agents:room.agents.map((a,i)=>({...a,model:['auto','default','opus'][i],effort:i?'high':'auto'})),
+    messages:[
+      post(1,'14:02:11','Pthahnix','@Vega 复核长上下文评测。固定 checkpoint 2400 和 seed 17，查清分数突增的原因。','Vega'),
+      post(2,'14:03:08','Vega','@Reed 对齐 train 和 eval 的文档 ID，检查分片前的去重结果。\n@Kiln 保留原始 logits，按有效 token 数复算 8k 和 32k 两组 NLL。','Reed','Kiln'),
+      post(3,'14:06:52','Reed','@Vega 发现 37/1024 条评测样本与训练集同源，全部落在 32k 桶。\n已写入 eval/exclude.jsonl，按 parent_doc_id 过滤后剩 987 条。','Vega'),
+      post(4,'14:09:14','Kiln','@Pthahnix 固定同一批 logits，剔除重叠样本后 32k 桶 NLL 从 2.08 回升至 2.31，8k 桶保持 2.12。\n建议暂停扩大训练，先用干净清单重跑基线。','Pthahnix')
+    ]})
+  await run('const draft=findElement("#draft");draft.focus();draft.value="@Vega @Kiln 按相同清单复跑基线，保留分桶结果。";draft.dispatchEvent(new Event("input"))')
+  await run('document.fonts.ready.then(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))')
+  assert.deepEqual(await run('errors'),[])
+  const {data}=await call('Page.captureScreenshot',{format:'png'})
+  writeFileSync(process.env.EKKO_PREVIEW,Buffer.from(data,'base64'))
+})
+
 test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000 }, async t => {
   const { run, call, host } = await page(t)
   const click = selector => run('findElement(' + JSON.stringify(selector) + ').click()')
