@@ -296,6 +296,14 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.equal(await run('pasteImage(".xterm-helper-textarea")'), false)
     assert.deepEqual(await run('sent.splice(0)'), [{type:'nativeInput',data:'\x1bv',id:'a'}])
     await host({type:'nativeClosed',id:'a'})
+    for (const [name,id,data] of [['Vega','b','\x16'],['Kiln','c','\x1bv']]) {
+      await click('#roster [aria-label="打开 ' + name + ' 的内嵌终端"]')
+      await run('sent.splice(0)')
+      await key('v',{altKey:true,code:'KeyV'})
+      assert.equal(await run('pasteImage(".xterm-helper-textarea")'),false)
+      assert.deepEqual(await run('sent.splice(0)'), Array(2).fill({type:'nativeInput',id,data}))
+      await host({type:'nativeClosed',id})
+    }
     assert.equal(await run('findElement("#native").hidden'),true)
     await run('const files = new DataTransfer(); files.items.add(new File(["text"],"no-path.txt")); findElement("#draft").dispatchEvent(new DragEvent("drop",{dataTransfer:files,bubbles:true,cancelable:true}))')
     assert.deepEqual(await run('sent.splice(0)'), [{type:'pick',destination:'draft',folder:false}])

@@ -36,7 +36,7 @@
       theme: { background: '#101317', foreground: '#e2e8ef', cursor: '#81e4c2' }
     })
     const fit = new FitAddon.FitAddon()
-    active = { id, term, fit }
+    active = { id, term, fit, pasteImage: agent.cli === 'codex' ? '\x16' : '\x1bv' }
     term.loadAddon(fit)
     term.open(terminal)
     fit.fit()
@@ -111,7 +111,7 @@
       event.stopPropagation()
       if (event.repeat) return
       if (!native) post({ type: 'clipboard', destination })
-      else if (active) post({ type: 'nativeInput', id: active.id, data: '\x1bv' })
+      else if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage })
     }, true)
     target.addEventListener('paste', event => {
       const image = Array.from(event.clipboardData.files).find(file => file.type === 'image/png')
@@ -119,7 +119,7 @@
       event.preventDefault()
       event.stopPropagation()
       if (native) {
-        if (active) post({ type: 'nativeInput', id: active.id, data: '\x1bv' })
+        if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage })
         return
       }
       if (image.size > 16 * 1024 * 1024) return notice('请粘贴不超过 16 MiB 的图片', target)
