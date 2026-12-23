@@ -122,6 +122,7 @@
   function renderMessage(message) {
     const mine = message.author === room.user
     const item = el('article', '', mine ? 'me' : color(message.author))
+    item.dataset.id = message.id
     const meta = el('div', '', 'metadata')
     const name = el('b', message.author)
     const stamp = el('time', message.stamp)
@@ -131,6 +132,11 @@
     const body = el('p')
     const parts = message.body.split(/(@[\p{L}\p{N}_.-]+)/u)
     parts.forEach((text, i) => body.append(i % 2 ? el('mark', text) : text))
+    item.append(meta, body, renderReceipts(message))
+    return item
+  }
+
+  function renderReceipts(message) {
     const list = el('div', '', 'receipts')
     for (const { name, status, reason } of message.deliveries) {
       const label = receipts[status] || status
@@ -138,8 +144,65 @@
       list.append(el('span', text, status))
     }
     if (!message.deliveries.length) list.append('无收件人')
-    item.append(meta, body, list)
-    return item
+    return list
+  }
+
+  const feed = $('feed')
+  const log = $('log')
+  const rows = new Map()
+  const older = button('加载更早的消息', () => {
+    older.disabled = true
+    post({ type: 'history', before: Number(log.firstElementChild.dataset.id) })
+  })
+  older.id = 'older'
+  older.hidden = true
+  older.append(icon('history'), '加载更早的消息')
+  feed.prepend(older)
+  const latest = button('回到最新消息', () => {
+    feed.scrollTop = feed.scrollHeight
+    latest.hidden = true
+  })
+  latest.id = 'latest'
+  latest.hidden = true
+  latest.append(icon('arrow-down'), '最新')
+  $('chat').querySelector('.bar').append(latest)
+  const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 12
+  feed.onscroll = () => { latest.hidden = atBottom() }
+
+  // State contains a sliding window. Keep older nodes, replacing just the receipts that changed.
+  function mergeMessages(messages, history = false) {
+    const follow = !history && atBottom()
+    const anchor = history && log.firstElementChild
+    const top = anchor && anchor.getBoundingClientRect().top
+    const fragment = document.createDocumentFragment()
+    for (const message of messages) {
+      const previous = rows.get(message.id)
+      const receipts = JSON.stringify(message.deliveries)
+      if (previous) {
+        if (!history && receipts !== previous.receipts) {
+          previous.node.lastElementChild.replaceWith(renderReceipts(message))
+          previous.receipts = receipts
+        }
+        continue
+      }
+      const node = renderMessage(message)
+      fragment.append(node)
+      rows.set(message.id, { node, receipts })
+    }
+    if (history) {
+      older.disabled = false
+      log.prepend(fragment)
+    } else log.append(fragment)
+    if (!rows.size || log.firstElementChild.dataset.id === '1' || (history && !messages.length)) older.hidden = true
+    else if (!history && !older.dataset.initialized) {
+      older.dataset.initialized = 'true'
+      older.hidden = false
+    }
+    $('empty').hidden = rows.size > 0
+    $('empty').textContent = room.agents.length ? '暂无频道消息' : '输入 /new 启动第一个会话'
+    if (anchor) feed.scrollTop += anchor.getBoundingClientRect().top - top
+    if (follow) feed.scrollTop = feed.scrollHeight
+    latest.hidden = atBottom()
   }
 
   const draft = $('draft')
@@ -437,7 +500,9 @@
   }
 
   window.addEventListener('message', ({ data }) => {
+    if (data.type === 'history') return mergeMessages(data.messages, true)
     if (data.type === 'error') {
+      older.disabled = false
       if (panel.open && submitted) return formError(data.message)
       if (pending && draft.value !== pending.draft) {
         remember(pending.draft)
@@ -466,10 +531,7 @@
     renderMembers()
     updateSettings()
     $('channel').textContent = room.project.split(/[\\/]/).filter(Boolean).at(-1)
-    $('log').replaceChildren(...room.messages.map(renderMessage))
-    $('empty').hidden = room.messages.length > 0
-    $('empty').textContent = '暂无频道消息'
-    $('feed').scrollTop = $('feed').scrollHeight
+    mergeMessages(room.messages)
   })
 
   post({ type: 'ready' })

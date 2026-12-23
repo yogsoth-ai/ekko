@@ -232,5 +232,27 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.deepEqual(await run('sent'), [])
     assert.equal(await run('findElement("#draft").value'), '/unknown')
   })
+  await t.test('older pages survive live updates and the reading position stays put', async () => {
+    await draft('')
+    await host(room)
+    await click('#older')
+    await click('#older')
+    assert.deepEqual(await run('sent.splice(0)'), [{ type: 'history', before: 11 }])
+    const messages = Array.from({ length: 10 }, (_, i) => ({ ...room.messages[0], id: i + 1, body: '消息 ' + (i + 1) }))
+    await host({ type: 'history', messages })
+    assert.equal(await run('findElement("article p").textContent'), '消息 1')
+    await run('findElement("#feed").scrollTop = 20')
+    await host({ ...room, messages: [
+      { ...room.messages[1], deliveries: [{ name: 'Kiln', status: 'working' }] },
+      { ...room.messages[1], id: 15, body: '新进度' },
+    ] })
+    assert.equal(await run('document.querySelectorAll("article").length'), 15)
+    assert.match(await run('findElement("#log").textContent'), /消息 1.*消息 10/s)
+    assert.match(await run('findElement("#log").textContent'), /OldName.*Kiln · 已开工.*新进度/s)
+    assert.equal(await run('findElement("#feed").scrollTop'), 20)
+    assert.equal(await run('findElement("#older").hidden'), true)
+    await click('#latest')
+    assert.ok(await run('findElement("#feed").scrollTop') > 20)
+  })
   assert.deepEqual(await run('errors'), [])
 })

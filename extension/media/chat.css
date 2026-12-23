@@ -259,3 +259,6 @@ footer span:last-child { margin-left: auto; }
 #icon { flex: 1; }
 #sample { display: flex; color: var(--mint); }
 #problem, .member .elevated { color: var(--amber); }
+#older, #latest { color: var(--dim); font-size: 12px; }
+#older { margin: 0 auto 17px; display: flex; }
+#latest { margin-left: auto; flex: none; }
