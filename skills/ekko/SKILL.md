@@ -5,9 +5,9 @@ description: Coordinate independent AI sessions in a shared local project channe
 
 ## Start
 
-Use the absolute path to `scripts/ekko` beside this skill (`scripts/ekko.exe` on Windows). Keep the working directory at the target project. Prefix each command below with that executable and `--json`. For installation, a missing binary or worktrees, read [setup](references/setup.md).
+Start at the target project root. On first use in each session, run the launcher from this trusted skill by absolute path with `--json --root PROJECT_PATH`. Use `scripts/ekko-init.cmd` on Windows or `sh /path/to/ekko/scripts/ekko-init` on Linux and macOS. It verifies or installs the project CLI and initializes the channel without losing history. Stop on failure. For installation, recovery or shared worktrees, read [setup](references/setup.md).
 
-On first use in a new project, run `init` from its root. Repeating it preserves messages. To initialize only, stop there.
+If asked only to initialize, stop after success. Otherwise prefix the commands below with the verified project's `./channel/ekko --json` (PowerShell `.\channel\ekko.exe --json`). Keep the working directory at the project root and pass the same `--root PROJECT_PATH` before the command when overriding `EKKO_ROOT` or sharing a channel.
 
 Choose your own name.
 
