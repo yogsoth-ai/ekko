@@ -1,0 +1,115 @@
+'use strict'
+const vscode=require('vscode')
+const path=require('node:path')
+const fs=require('node:fs')
+const {Room}=require('./room')
+const {listen}=require('./bridge')
+const {startTerminal}=require('./terminal')
+const {render}=require('./view')
+const {attachPanel}=require('./panel')
+
+function activate(context) {
+  const api=vscode
+  const projects=new Map()
+  const {window,workspace,commands}=api
+  const key=root=>path.resolve(root).toLowerCase()
+  const ready=folder=>{
+    if(!folder || folder.uri.scheme!=='file' || !workspace.isTrusted) return false
+    const dir=path.join(folder.uri.fsPath,'channel')
+    return fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory() &&
+      fs.lstatSync(path.join(dir,'ekko.db'),{throwIfNoEntry:false})?.isFile()
+  }
+  const report=e=>window.showErrorMessage('Ekko · '+e.message)
+  async function initialize(folder) {
+    const root=folder.uri.fsPath
+    let bridge,panel,connection,timer
+    function changed() {
+      if(!panel || timer) return
+      timer=setTimeout(()=>{
+        timer=null
+        try { connection?.refresh() } catch(error) { report(error) }
+      },25)
+    }
+    const room=new Room(root,(...args)=>startTerminal(api,context.extensionPath,bridge.pipe,...args),changed)
+    try {bridge=await listen(room)}
+    catch(error) {
+      room.dispose()
+      if(error.code==='EADDRINUSE') throw Error('项目已在另一个 VS Code 窗口中打开 Ekko')
+      throw error
+    }
+    function show() {
+      if(panel) return panel.reveal()
+      const uri=context.extensionUri
+      panel=window.createWebviewPanel('ekko.channel','Ekko · '+folder.name,api.ViewColumn.Active,{
+        enableScripts:true,retainContextWhenHidden:true,
+        localResourceRoots:['media','node_modules/@vscode/codicons/dist','node_modules/@xterm/xterm','node_modules/@xterm/addon-fit/lib']
+          .map(d=>api.Uri.joinPath(uri,d))
+      })
+      panel.onDidDispose(()=>{panel=null;connection=null})
+      connection=attachPanel(api,panel,room)
+      panel.webview.html=render(panel.webview,uri)
+    }
+    function dispose() {
+      panel?.dispose()
+      clearTimeout(timer)
+      bridge.close()
+      room.dispose()
+    }
+    return {room,show,dispose}
+  }
+  function ensure(folder) {
+    const id=key(folder.uri.fsPath)
+    if(!projects.has(id)) projects.set(id,initialize(folder).catch(e=>{projects.delete(id);throw e}))
+    return projects.get(id)
+  }
+  function forget(folder) {
+    const id=key(folder.uri.fsPath)
+    const existing=projects.get(id)
+    projects.delete(id)
+    existing?.then(p=>p.dispose(),()=>{})
+  }
+  const folders=()=>workspace.workspaceFolders||[]
+  function discover() {
+    for(const f of folders()) if(ready(f)) ensure(f).catch(report)
+  }
+  const status=window.createStatusBarItem(api.StatusBarAlignment.Left,50)
+  status.text='$(terminal) Ekko'
+  status.tooltip='打开项目频道'
+  status.command='ekko.open'
+  function scan() {
+    discover()
+    if(folders().some(ready)) status.show()
+    else status.hide()
+  }
+  async function open() {
+    const available=folders().filter(ready)
+    if(!available.length) return window.showInformationMessage('请在受信任的本地项目里运行 ekko-init，然后打开频道。')
+    const folder=available.length===1?available[0]:(await window.showQuickPick(
+      available.map(f=>({label:f.name,description:f.uri.fsPath,folder:f})),{title:'选择 Ekko 项目'}))?.folder
+    if(folder) (await ensure(folder)).show()
+  }
+  async function release() {
+    const tab=window.activeTerminal
+    if(!tab)return
+    for(const pending of projects.values()) {
+      const {room}=await pending
+      const a=[...room.agents.values()].find(a=>a.peer?.view.tab===tab)
+      if(!a)continue
+      if(a.peer.driver.state!=='manual')return
+      const choice=await window.showWarningMessage('确认 '+a.name+' 的输入框已清空，可以交还终端？',{modal:true},'交还')
+      if(choice==='交还' && !room.closed && a.peer.view.tab===tab) room.dispatch('human',{type:'release',id:a.id})
+      return
+    }
+  }
+  const watch=workspace.createFileSystemWatcher('**/channel/ekko.db',false,true,false)
+  context.subscriptions.push(status,watch,
+    watch.onDidCreate(scan),
+    watch.onDidDelete(()=>{for(const f of folders())if(!ready(f))forget(f);scan()}),
+    workspace.onDidChangeWorkspaceFolders(e=>{for(const f of e.removed)forget(f);scan()}),
+    workspace.onDidGrantWorkspaceTrust(scan),
+    commands.registerCommand('ekko.open',()=>open().catch(report)),
+    commands.registerCommand('ekko.release',()=>release().catch(report)),
+    {dispose(){for(const p of projects.values())p.then(v=>v.dispose(),()=>{});projects.clear()}})
+  scan()
+}
+module.exports={activate}
