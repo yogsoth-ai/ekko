@@ -5,7 +5,25 @@ const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
 function attachPanel(api,panel,room) {
   let current, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
-  const refresh=()=>{if(!disposed && !room.closed)send(room.state())}
+  const loaded=new Set(), changed=new Set()
+  const receipt=id=>{if(loaded.has(id)) changed.add(id)}
+  room.history.on('receipt',receipt)
+  function postPage(page) {
+    for(const message of page.messages) loaded.add(message.id)
+    return send(page)
+  }
+  function refresh() {
+    if(disposed || room.closed) return
+    const state=room.state()
+    // The webview updates existing receipts by ID only on state messages.
+    for(const message of state.messages) changed.delete(message.id)
+    if(changed.size) {
+      const older=room.history.byIds('human',[...changed])
+      state.messages=older.concat(state.messages)
+      changed.clear()
+    }
+    return postPage(state)
+  }
   function detach() {
     if(!current) return
     const {peer,data,exit}=current
@@ -51,7 +69,10 @@ function attachPanel(api,panel,room) {
     if(disposed || room.closed) return
     try {
       switch(req?.type) {
-        case 'ready': return refresh()
+        case 'ready':
+          loaded.clear()
+          changed.clear()
+          return refresh()
         case 'openNative': return open(req)
         case 'hideNative': if (req.id===current?.id) detach();return
         case 'nativeResize':
@@ -61,13 +82,17 @@ function attachPanel(api,panel,room) {
           if(current && current.id===req.id && typeof req.data==='string') current.peer.session.input(req.data)
           return
         case 'pick': case 'drop': case 'image': case 'clipboard': return await attach(req)
-        case 'history': return send(room.dispatch('human',req))
+        case 'history': return postPage(room.dispatch('human',req))
         default: room.dispatch('human',req)
       }
     } catch(error) {send({type:'error',message:error.message})}
   }
   panel.webview.onDidReceiveMessage(handle)
-  panel.onDidDispose(()=>{disposed=true;detach()})
+  panel.onDidDispose(()=>{
+    disposed=true
+    room.history.off('receipt',receipt)
+    detach()
+  })
   return {handle,refresh}
 }
 module.exports={attachPanel}
