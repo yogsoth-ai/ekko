@@ -6,7 +6,7 @@ const { normalizeInput } = require('./history')
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
 const passiveKinds = new Set(['note', 'notice', 'progress'])
 const questionKinds = new Set(['question', 'lookup'])
-const unavailableStates = new Set(['closing', 'blocked', 'manual'])
+const unavailableStates = new Set(['starting', 'closing', 'blocked', 'manual'])
 
 function explicitTargets(body, senderId, members) {
   const byName = new Map([...members, owner].map(agent => [agent.name, agent]))
@@ -88,6 +88,9 @@ function routePost(post, members = [], claims = [], options = {}) {
 
   // Public questions or scoped topic posts wake at most one responsible owner.
   if (questionKinds.has(kind) || (post.visibility === 'public' && topic)) {
+    if (!eligible.length && sender.id === owner.id) {
+      return {targets:[], reason:'no_online_members', wakeTier:'passive', visibility:'public', reference:null}
+    }
     const wakeTier = post.urgent ? 'urgent' : 'soft'
     const matchingClaims = topic
       ? claims.filter(c => c.topic === topic || c.taskKey === topic)

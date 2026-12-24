@@ -4,7 +4,8 @@ const {randomBytes, createHash} = require('node:crypto')
 const path = require('node:path')
 const {History} = require('./history')
 const {Claims} = require('./claims')
-const {routePost, SoftQueue} = require('./routing')
+const {routePost, SoftQueue, normalizeInput} = require('./routing')
+const {mentions} = require('./media/mentions')
 const {icons,launch} = require('./launch')
 const owner = {id:'human', name:'Pthahnix', icon:''}
 const source = sender => (sender.id===owner.id ? 'USER ' : 'PEER ') + sender.name
@@ -19,6 +20,7 @@ class Room {
     this.history = new History(root)
     this.claims = new Claims(this.history.db)
     this.softQueue = new SoftQueue()
+    this.inFlight = new Map()
   }
   authenticate(token) {
     if (typeof token !== 'string') throw Error('会话已失效')
@@ -57,10 +59,20 @@ class Room {
     const a = {id,cli,...profile,...options,fullAccess:true}
     this.agents.set(id,a)
     const onChanged = ()=>{
-      if (!this.closed && a.peer?.driver) this.softQueue.sync(id, a.peer.driver)
+      if (!this.closed && a.peer?.driver) {
+        const driver = a.peer.driver
+        for (const [key, item] of this.inFlight) {
+          if (item.target !== id || item.status === 'queued') continue
+          if (driver.state === 'closing' || driver.state === 'manual' ||
+              (item.status === 'working' && driver.state !== 'busy') ||
+              (driver.state === 'blocked' && !driver.pending)) this.inFlight.delete(key)
+        }
+        this.softQueue.sync(id, driver)
+      }
       this.changed()
     }
     const remove = ()=>{
+      for (const [key, item] of this.inFlight) if (item.target === id) this.inFlight.delete(key)
       this.softQueue.failAll(id, '会话已退出')
       if (!this.closed) this.claims.markOwnerOffline(id, 'session_closed')
       if(this.agents.delete(id)) this.changed()
@@ -76,7 +88,9 @@ class Room {
   }
   say(sender, body, options = {}) {
     if (typeof body!=='string'||!body.trim()||body.length>64000||/[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/.test(body)) throw Error('消息为空、过长或含控制字符')
-    const kind = options.kind || 'chat'
+    const direct = !mentions(body).next().done
+    const kind = options.kind || (options.all ? 'all' : direct ? 'chat' : 'question')
+    if (direct && ['note','notice','progress'].includes(kind)) throw Error('仅记录不能点名，请用反引号包住名字')
     const topic = options.topic ? String(options.topic).trim() : ''
     const version = options.version ? String(options.version).trim() : ''
     const requestId = options.requestId ? String(options.requestId).trim() : ''
@@ -91,15 +105,13 @@ class Room {
         return {id:prior.id,targets:[],replayed:true,reference:prior.ref_message ?? null}
       }
     }
-    const reusable = (kind === 'question' || kind === 'lookup') && version
-      ? this.history.findReusable({
-          visibility: options.visibility || 'public',
-          topic,
-          version,
-          body,
-          viewerId: sender.id,
-        })
+    // A persisted "working" receipt outlives the turn. Only a live public
+    // delivery can suppress a new request. Keep literal spacing for code.
+    const key = !direct && !options.all && !options.urgent && options.visibility !== 'targeted' &&
+      (kind === 'question' || kind === 'lookup')
+      ? JSON.stringify([topic, version, version && !body.includes('\n') && !body.includes('`') ? normalizeInput(body) : body])
       : null
+    const reusable = this.inFlight.get(key)
     const decision = routePost(
       {
         sender,
@@ -115,7 +127,7 @@ class Room {
       },
       this.members(),
       this.claims.list(),
-      {coordinatorId: options.coordinatorId}
+      {coordinatorId: options.coordinatorId || this.members().find(a=>a.name==='primary-iris')?.id}
     )
     const id = this.history.append(sender, body, decision.targets, {
       visibility: decision.visibility,
@@ -127,8 +139,14 @@ class Room {
     })
     for (const target of decision.targets) {
       if(target.id===owner.id) continue
+      if (key) this.inFlight.set(key, {id, target:target.id, status:'pending'})
       const notify = (status,reason)=>{
         if (this.closed) return
+        const item = this.inFlight.get(key)
+        if (item?.id === id) {
+          if (status === 'failed') this.inFlight.delete(key)
+          else item.status = status
+        }
         try { this.history.update(id,target.id,status,reason) }
         catch (error) { console.warn('Ekko receipt:',id,target.name,error.message) }
         this.changed()
