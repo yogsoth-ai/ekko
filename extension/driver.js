@@ -38,6 +38,8 @@ function classify(cli, text, cursor) {
   if (cursor !== undefined && cli === 'gemini' && cursor !== index &&
       !(cursor===rows.length-1 && geminiBox(rows,index))) return 'blocked'
   if (cli === 'claude' && cursor !== undefined && !/^[─━]{3,}/.test(rows[index+1]?.trim() || '')) return 'blocked'
+  // A quoted empty prompt and busy footer can both be part of a multiline draft.
+  if (cli === 'claude' && index > 0 && !/^[─━]{3,}/.test(rows[index-1].trim()) && composer(cli,text)) return 'blocked'
   if (tail.some(line=>busy.test(line))) return 'busy'
   return 'idle'
 }
@@ -66,6 +68,8 @@ function composer(cli, text) {
   if (cli==='gemini' && end===start+1 && prompts.gemini.test(lines[start])) return ''
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
+const interruptedDraft = '打断后输入框仍有内容，未清空、未重发，请检查终端'
+const collapsedPaste = '粘贴内容已折叠，无法核对全文，未发送回车'
 const compact = s=>s.replace(/\s+/gu,'')
 // A visible draft can arm Enter, but only the receiving agent can attest
 // that the CLI actually handed it a new, direct human message.
@@ -130,8 +134,8 @@ class Driver {
     this.frame = 'blocked'
     // Keep only the last delivery stage. Never expose terminal text in the roster.
     const stages = {
-      interrupt: '打断后未粘贴消息，请检查终端',
-      paste: '未确认完整粘贴，未发送回车',
+      interrupt: reason === interruptedDraft ? reason : '打断后未粘贴消息，请检查终端',
+      paste: reason === collapsedPaste ? reason : '未确认完整粘贴，未发送回车',
       writing: '终端写入未确认，请检查后再操作',
       submitted: '已发送回车，未确认开始，请先查看终端',
     }
@@ -223,7 +227,7 @@ class Driver {
             p.cleared = true
             this.write('\x03')
           } else if (composer(this.cli,text)) {
-            this.cancel('输入框有草稿或需要确认')
+            this.cancel(this.cli==='claude' ? interruptedDraft : '输入框有草稿或需要确认')
           }
         }
       } else if (p.phase==='paste') {
@@ -251,6 +255,8 @@ class Driver {
           // A repaint can expose only the beginning of our paste. Wait for
           // the whole composer before sending Enter, keeping the original deadline.
           const draft = frame==='blocked' && composer(this.cli,text)
+          if (this.cli==='claude' && draft && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/i.test(draft))
+            return this.cancel(collapsedPaste)
           const partial = this.cli==='claude' && draft && compact(p.text).startsWith(compact(draft))
           if (!partial && (modal || draft)) this.cancel('无法确认粘贴内容')
         }

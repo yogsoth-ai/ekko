@@ -6,6 +6,49 @@ const { Driver, classify } = require('../driver')
 
 const composer = body => '────────────\n❯ ' + body + '\n────────────\n  ⏵⏵ bypass permissions on'
 
+// #215 had seven lines and 1,449 characters. Use synthetic text, never the original.
+const longBody = [230,0,512,0,42,0,659].map(n=>'文'.repeat(n)).join('\n')
+
+test('a long Claude paste shown only as a chip has an explicit failed receipt and no Enter', t=>{
+  const {driver,paint,expected,writes,statuses}=interrupted(t,'USER Pthahnix',longBody)
+  paint(composer('[Pasted text #3 +6 lines]'))
+  assert.match(driver.detail,/折叠.*未发送回车/)
+  assert.deepEqual(statuses,['interrupting','failed'])
+  paint(composer(expected))
+  t.mock.timers.tick(5500)
+  assert.equal(writes.length,2)
+})
+
+test('a long Claude draft quoting a busy footer and an empty prompt cannot confirm working', t=>{
+  const body=longBody+'\n✶ Working… (esc to interrupt)\n  ❯ '
+  const {paint,expected,writes,statuses}=interrupted(t,'USER Pthahnix',body)
+  paint(composer(expected))
+  paint(composer(expected))
+  assert.deepEqual(statuses,['interrupting','submitted'])
+  paint('✶ Working… (esc to interrupt)\n'+composer(''))
+  assert.deepEqual(statuses,['interrupting','submitted','working'])
+  assert.deepEqual(writes.slice(2),['\r'])
+})
+
+test('a long Claude paste restored as a chip after interruption is never cleared or resubmitted', t=>{
+  const {driver,paint,expected,writes,statuses}=interrupted(t,'USER Pthahnix',longBody)
+  paint(composer(expected))
+  paint('✶ Working… (esc to interrupt)\n'+composer(''))
+  assert.deepEqual(statuses,['interrupting','submitted','working'])
+  const next=[]
+  driver.deliver('PEER Lead','follow up',(status,reason)=>next.push([status,reason]))
+  paint(composer(''))
+  paint(composer('[Pasted text #2 +6 lines]'))
+  t.mock.timers.tick(5500)
+  assert.deepEqual(writes.slice(2),['\r','\x1b'])
+  assert.equal(next.at(-1)[0],'failed')
+  assert.match(next.at(-1)[1],/打断.*未清空.*未重发/)
+  assert.match(driver.detail,/未重发/)
+  assert.doesNotMatch(driver.detail,/文|Pthahnix/)
+  paint(composer(''))
+  assert.deepEqual(writes.slice(2),['\r','\x1b'])
+})
+
 function interrupted(t, sender, body = 'continue review') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const writes = []
