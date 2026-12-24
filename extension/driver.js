@@ -170,7 +170,11 @@ class Driver {
         } else {
           clearTimeout(this.enter)
           this.enter = null
-          if (modal || (frame==='blocked' && composer(this.cli,text))) this.cancel('无法确认粘贴内容')
+          // A repaint can expose only the beginning of our paste. Wait for
+          // the whole composer before sending Enter, keeping the original deadline.
+          const draft = frame==='blocked' && composer(this.cli,text)
+          const partial = this.cli==='claude' && draft && p.text.startsWith(draft)
+          if (modal || (draft && !partial)) this.cancel('无法确认粘贴内容')
         }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
