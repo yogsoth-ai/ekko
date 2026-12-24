@@ -16,6 +16,26 @@ function selectableAgents(agents, op = '@', prefix = '') {
   })
 }
 
+function describeDelivery(body, agents, mentionsFn, pending = false) {
+  if (pending) return '等待频道确认…'
+  if (String(body || '').trimStart().startsWith('/')) return '会话操作'
+  const list = Array.isArray(agents) ? agents : []
+  const active = selectableAgents(list, '@')
+  const names = new Set()
+  if (mentionsFn) {
+    for (const [token] of mentionsFn(body)) {
+      const name = token.slice(1).replace(/\.+$/, '')
+      if (token[0] !== '@') return '请核对收件人'
+      const matched = list.find(agent => agent.name === name)
+      if (!matched) return '请核对收件人'
+      if (INACTIVE_STATES.has(matched.state)) return '会话正在关闭，请核对收件人'
+      names.add(name)
+    }
+  }
+  if (names.size) return '定向 · ' + names.size + ' 位'
+  return active.length ? '广播 · 会打断工作中的收件人' : '仅记录 · 当前无在线成员'
+}
+
 function resolveSendKey(event, mode = 'ctrlEnter') {
   if (!event || event.isComposing || event.keyCode === 229) return 'ignore'
   if (event.key !== 'Enter') return 'other'
@@ -54,6 +74,7 @@ const api = {
   INACTIVE_STATES,
   normalizeSendMode,
   selectableAgents,
+  describeDelivery,
   resolveSendKey,
   shortcutFooter,
   parseStampMs,

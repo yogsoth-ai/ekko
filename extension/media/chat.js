@@ -13,7 +13,7 @@
   }
   const { renderHighlighted } = window.ekkoHighlight || {}
   const { renderIconGrid } = window.ekkoIconPicker || {}
-  const { normalizeSendMode, selectableAgents, resolveSendKey, shortcutFooter, shouldGroupMessage } = window.ekkoComposer || {}
+  const { normalizeSendMode, selectableAgents, describeDelivery, resolveSendKey, shortcutFooter, shouldGroupMessage } = window.ekkoComposer || {}
 
   function el(tag, text = '', className = '') {
     const node = document.createElement(tag)
@@ -384,12 +384,15 @@
     showChoices(options)
   }
 
-  function agentChoices(op, prefix, command) {
+  let openPickerContext = null
+
+  function agentChoices(op, prefix, command, silent = false) {
     const pool = selectableAgents ? selectableAgents(room.agents, op, prefix) : room.agents
     const options = pool
       .map(a => ['@' + a.name, commands[op], () => commandAction(op, a, command)])
     showChoices(options)
-    if (!options.length && !prefix) showError('暂无可操作的会话')
+    openPickerContext = options.length ? { kind: 'agent', op, prefix, command } : null
+    if (!options.length && !prefix && !silent) showError('暂无可操作的会话')
   }
 
   $('slash').onclick = () => {
@@ -413,6 +416,7 @@
 
   function showChoices(options) {
     choices = options
+    if (!choices.length) openPickerContext = null
     picker.hidden = !choices.length
     picker.replaceChildren()
     draft.removeAttribute('aria-activedescendant')
@@ -461,17 +465,10 @@
   $('at').onclick = () => insertMention('')
 
   function deliveryHint(body) {
+    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending)
     if (pending) return '等待频道确认…'
     if (body.trimStart().startsWith('/')) return '会话操作'
-    const names = new Set()
-    for (const [token] of mentions(body)) {
-      const name = token.slice(1).replace(/\.+$/, '')
-      if (token[0] !== '@' || !room?.agents.some(agent => agent.name === name)) return '请核对收件人'
-      names.add(name)
-    }
-    if (names.size) return '定向 · ' + names.size + ' 位'
-    const activeCount = selectableAgents ? selectableAgents(room?.agents, '@').length : (room?.agents.length || 0)
-    return activeCount ? '广播 · 会打断工作中的收件人' : '仅记录 · 当前无在线成员'
+    return '广播 · 会打断工作中的收件人'
   }
 
   function updateInput() {
@@ -581,6 +578,14 @@
     $('project').title = room.project
     renderMembers()
     updateSettings()
+    if (!picker.hidden) {
+      if (openPickerContext?.kind === 'agent') {
+        const { op, prefix, command } = openPickerContext
+        agentChoices(op, prefix, command, true)
+      } else {
+        complete()
+      }
+    }
     $('channel').textContent = room.project.split(/[\\/]/).filter(Boolean).at(-1)
     mergeMessages(room.messages)
   })

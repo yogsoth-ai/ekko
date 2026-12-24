@@ -45,3 +45,17 @@ test('shouldGroupMessage groups consecutive messages by the same author within 3
   assert.equal(shouldGroupMessage(a, renamedIcon), false)
   assert.equal(shouldGroupMessage(a, other), false)
 })
+
+test('describeDelivery flags closing targets and zero-member notes accurately', () => {
+  const { describeDelivery } = require('../media/composer-helpers')
+  const { mentions } = require('../media/mentions')
+  const roster = [
+    { id: '1', name: 'Reed', state: 'idle' },
+    { id: '2', name: 'Kiln', state: 'closing' },
+  ]
+  assert.equal(describeDelivery('@Kiln 查一下', roster, mentions), '会话正在关闭，请核对收件人')
+  assert.equal(describeDelivery('@Reed @Kiln 同步', roster, mentions), '会话正在关闭，请核对收件人')
+  assert.equal(describeDelivery('@Reed 同步', roster, mentions), '定向 · 1 位')
+  assert.equal(describeDelivery('仅记录', [{ id: '2', name: 'Kiln', state: 'closing' }], mentions), '仅记录 · 当前无在线成员')
+  assert.equal(describeDelivery('全员', roster, mentions), '广播 · 会打断工作中的收件人')
+})
