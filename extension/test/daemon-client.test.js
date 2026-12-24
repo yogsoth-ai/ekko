@@ -72,3 +72,37 @@ test('DaemonClient rejects pending requests on disconnect without replaying', as
   const client = new DaemonClient('\\\\.\\pipe\\nonexistent-' + randomUUID())
   await assert.rejects(() => client.rpc({ type: 'members' }), { code: 'ERR_DISCONNECTED' })
 })
+
+test('DaemonClient resync reconnects read-only and recovers state and leases without replaying writes', async () => {
+  const root = initProject()
+  const pipe = process.platform === 'win32'
+    ? '\\\\.\\pipe\\ekko-resync-' + randomUUID()
+    : path.join(root, 'resync.sock')
+  let client
+  try {
+    const started = await ensureDaemon(root, { pipe, clientId: 'resync-client' })
+    client = started.client
+    await client.rpc({
+      type: 'lease.claim',
+      taskId: 'job-42',
+      expectedVersion: 0,
+      sessionId: 'sess-x',
+      ptyPid: process.pid,
+      requestId: 'req-42'
+    })
+    client.disconnect()
+    await new Promise(r => setTimeout(r, 60))
+    assert.equal(client.connected, false)
+
+    const synced = await client.resync({ subscribe: true })
+    assert.equal(synced.welcome.pid, started.welcome.pid)
+    assert.equal(synced.stateFrame.leases.length, 1)
+    assert.equal(synced.stateFrame.leases[0].taskId, 'job-42')
+    assert.deepEqual(synced.snapshots, [])
+
+    await client.shutdown()
+  } finally {
+    client?.disconnect()
+    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) } catch {}
+  }
+})

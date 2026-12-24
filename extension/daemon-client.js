@@ -116,6 +116,23 @@ class DaemonClient extends EventEmitter {
   }
   shutdown() { return this._request({ type: 'shutdown' }) }
 
+  async resync({ subscribe = true, reattach = [] } = {}) {
+    // Reconnect is strictly read-only: restore state/snapshots and never replay dropped writes.
+    if (!this.connected) await this.connect()
+    const stateFrame = subscribe ? await this.subscribe() : null
+    const snapshots = []
+    for (const item of reattach) {
+      if (!item?.sessionId) continue
+      const snap = await this.attach(item.sessionId, {
+        cols: item.cols,
+        rows: item.rows,
+        focus: !!item.focus
+      })
+      snapshots.push(snap)
+    }
+    return { welcome: this.welcome, stateFrame, snapshots }
+  }
+
   disconnect() {
     if (this.socket && !this.socket.destroyed) this.socket.destroy()
   }
