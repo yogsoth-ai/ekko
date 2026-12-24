@@ -117,6 +117,22 @@ test('receipt refresh selects only requested messages visible to the original vi
   assert.deepEqual(history.byIds(reed.id, []), [])
 })
 
+test('only a changed, persisted receipt notifies the panel of this project', t => {
+  const history = open(t)
+  const other = open(t)
+  const id = history.append(vega, 'review', [reed])
+  const reasons = []
+  history.on('receipt', message => {
+    reasons.push(history.byIds(vega.id, [message])[0].deliveries[0].reason)
+  })
+  other.update(other.append(vega, 'other', [reed]), reed.id, 'failed', 'other')
+  history.update(id, 'missing', 'failed', 'missing')
+  history.update(id, reed.id, 'failed', 'offline')
+  history.update(id, reed.id, 'failed', 'offline')
+  history.update(id, reed.id, 'failed', 'timeout')
+  assert.deepEqual(reasons, ['offline', 'timeout'])
+})
+
 test('a broken target snapshot cannot leave a partial message in the channel', t => {
   const history = open(t)
   assert.throws(() => history.append(vega, 'test', [lin, { ...reed, id: null }]))

@@ -5,7 +5,50 @@ const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
 function attachPanel(api,panel,room) {
   let current, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
-  const refresh=()=>{if(!disposed && !room.closed)send(room.state())}
+  let loaded=new Set()
+  const changed=new Set(), pending=new Set()
+  function receipt(id) {
+    if(loaded.has(id)) changed.add(id)
+    else for(const page of pending) {
+      if(page.messages.some(message=>message.id===id)) page.changed.add(id)
+    }
+  }
+  room.history.on('receipt',receipt)
+  async function postPage(page,updates=[]) {
+    const view=loaded
+    // A receipt may arrive while VS Code is still accepting this page.
+    const entry={messages:page.messages,changed:new Set()}
+    pending.add(entry)
+    let posted
+    try { posted=await send(page) }
+    catch(error) {
+      posted=false
+      if(!disposed && view===loaded) console.warn('Ekko page:',error.message)
+    } finally { pending.delete(entry) }
+    if(disposed || view!==loaded) return
+    if(posted===false) {
+      for(const id of updates) changed.add(id)
+      return
+    }
+    for(const message of page.messages) view.add(message.id)
+    if(entry.changed.size) {
+      for(const id of entry.changed) changed.add(id)
+      return refresh()
+    }
+  }
+  function refresh() {
+    if(disposed || room.closed) return
+    const state=room.state()
+    // The webview updates existing receipts by ID only on state messages.
+    const updates=[...changed]
+    if(updates.length) {
+      const recent=new Set(state.messages.map(message=>message.id))
+      const older=updates.filter(id=>!recent.has(id))
+      if(older.length) state.messages=room.history.byIds('human',older).concat(state.messages)
+      changed.clear()
+    }
+    return postPage(state,updates)
+  }
   function detach() {
     if(!current) return
     const {peer,data,exit}=current
@@ -51,7 +94,11 @@ function attachPanel(api,panel,room) {
     if(disposed || room.closed) return
     try {
       switch(req?.type) {
-        case 'ready': return refresh()
+        case 'ready':
+          loaded=new Set()
+          pending.clear()
+          changed.clear()
+          return refresh()
         case 'openNative': return open(req)
         case 'hideNative': if (req.id===current?.id) detach();return
         case 'nativeResize':
@@ -61,13 +108,17 @@ function attachPanel(api,panel,room) {
           if(current && current.id===req.id && typeof req.data==='string') current.peer.session.input(req.data)
           return
         case 'pick': case 'drop': case 'image': case 'clipboard': return await attach(req)
-        case 'history': return send(room.dispatch('human',req))
+        case 'history': return postPage(room.dispatch('human',req))
         default: room.dispatch('human',req)
       }
     } catch(error) {send({type:'error',message:error.message})}
   }
   panel.webview.onDidReceiveMessage(handle)
-  panel.onDidDispose(()=>{disposed=true;detach()})
+  panel.onDidDispose(()=>{
+    disposed=true
+    room.history.off('receipt',receipt)
+    detach()
+  })
   return {handle,refresh}
 }
 module.exports={attachPanel}
