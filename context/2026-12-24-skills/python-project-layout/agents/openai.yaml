@@ -1,0 +1,3 @@
+interface:
+  display_name: "Python Project Layout"
+  short_description: "Place M9140 files and verify imports and paths"

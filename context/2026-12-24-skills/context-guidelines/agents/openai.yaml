@@ -1,0 +1,3 @@
+interface:
+  display_name: "Context Notes"
+  short_description: "Organize dated context notes and trace their sources"
