@@ -105,6 +105,32 @@ test('only accepted pages get updates and a dropped receipt is retried on refres
   assert.deepEqual(sent.at(-1).messages,[{id:2},{id:3}])
 })
 
+test('a receipt during page delivery is caught up after acceptance, never before',async()=>{
+  const {send,refresh,sent,room,panel}=harness()
+  room.state=()=>({type:'state',messages:[{id:3}]})
+  room.dispatch=()=>({type:'history',messages:[{id:2}]})
+  room.history.byIds=()=>[{id:2,status:'failed'}]
+  await send({type:'ready'})
+  const post=panel.webview.postMessage
+  let accept
+  panel.webview.postMessage=page=>page.type==='history'
+    ? new Promise(resolve=>{accept=resolve}) : post(page)
+  const pending=send({type:'history',before:3})
+  room.history.emit('receipt',2)
+  await refresh()
+  assert.deepEqual(sent.at(-1).messages,[{id:3}])
+  accept(true)
+  await pending
+  assert.deepEqual(sent.at(-1).messages,[{id:2,status:'failed'},{id:3}])
+  const stale=send({type:'history',before:3})
+  await send({type:'ready'})
+  accept(true)
+  await stale
+  room.history.emit('receipt',2)
+  await refresh()
+  assert.deepEqual(sent.at(-1).messages,[{id:3}])
+})
+
 test('the owner receives history and data errors',async()=>{
   const {send,sent}=harness()
   await send({type:'ready'})

@@ -6,18 +6,35 @@ function attachPanel(api,panel,room) {
   let current, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   let loaded=new Set()
-  const changed=new Set()
-  const receipt=id=>{if(loaded.has(id)) changed.add(id)}
+  const changed=new Set(), pending=new Set()
+  function receipt(id) {
+    if(loaded.has(id)) changed.add(id)
+    else for(const page of pending) {
+      if(page.messages.some(message=>message.id===id)) page.changed.add(id)
+    }
+  }
   room.history.on('receipt',receipt)
   async function postPage(page,updates=[]) {
     const view=loaded
-    const posted=await send(page)
+    // A receipt may arrive while VS Code is still accepting this page.
+    const entry={messages:page.messages,changed:new Set()}
+    pending.add(entry)
+    let posted
+    try { posted=await send(page) }
+    catch(error) {
+      posted=false
+      if(!disposed && view===loaded) console.warn('Ekko page:',error.message)
+    } finally { pending.delete(entry) }
     if(disposed || view!==loaded) return
     if(posted===false) {
       for(const id of updates) changed.add(id)
       return
     }
     for(const message of page.messages) view.add(message.id)
+    if(entry.changed.size) {
+      for(const id of entry.changed) changed.add(id)
+      return refresh()
+    }
   }
   function refresh() {
     if(disposed || room.closed) return
@@ -79,6 +96,7 @@ function attachPanel(api,panel,room) {
       switch(req?.type) {
         case 'ready':
           loaded=new Set()
+          pending.clear()
           changed.clear()
           return refresh()
         case 'openNative': return open(req)
