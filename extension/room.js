@@ -64,7 +64,7 @@ class Room {
         const driver = a.peer.driver
         for (const [key, item] of this.inFlight) {
           if (item.target !== id || item.status === 'queued') continue
-          if (driver.state === 'closing' || driver.state === 'manual' ||
+          if (driver.state === 'closing' || driver.state === 'manual' || driver.state === 'input_guard' ||
               (item.status === 'working' && driver.state !== 'busy') ||
               (driver.state === 'blocked' && !driver.pending)) this.inFlight.delete(key)
         }
@@ -217,6 +217,7 @@ class Room {
       return this.describe(a)
     }
     if (req.type==='close') {
+      if (!human && a.peer.driver.state==='input_guard') throw Error('终端处于输入保护中')
       if (!human && a.peer.driver.state==='manual') throw Error('用户正在接管此终端')
       this.softQueue.failAll(a.id, '会话已退出')
       this.claims.markOwnerOffline(a.id, 'session_closing')

@@ -126,7 +126,7 @@ test('SoftQueue avoids Esc on busy peer and delivers at turn boundary', () => {
   assert.equal(queue.size('m'), 0)
 })
 
-test('SoftQueue fails queued messages on manual takeover without replaying on release', () => {
+test('SoftQueue fails queued messages on first input without replaying on release', () => {
   const { Driver } = require('../driver')
   const { SoftQueue } = require('../routing')
   const writes = []
@@ -138,7 +138,7 @@ test('SoftQueue fails queued messages on manual takeover without replaying on re
   queue.deliver('m', driver, 'PEER Reed', 'follow up', (s, r) => receipts.push([s, r]), 'soft')
   driver.input('human draft')
   assert.equal(queue.size('m'), 0)
-  assert.deepEqual(receipts.at(-1), ['failed', '手动接管'])
+  assert.deepEqual(receipts.at(-1), ['failed', '输入保护'])
 
   driver.release()
   driver.screen('idle')

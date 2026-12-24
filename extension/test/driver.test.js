@@ -28,7 +28,7 @@ test('trust, non-empty drafts, prompts and unknown screens cannot receive automa
   }
 })
 
-test('Claude trust navigation still takes control and preserves an untouched launch task',()=>{
+test('Claude trust navigation protects input and preserves only an untouched launch task',()=>{
   const initialTask='review seed 17'
   for (const key of ['\x1b[B','x']) {
     const writes=[]
@@ -39,13 +39,14 @@ test('Claude trust navigation still takes control and preserves an untouched lau
     assert.deepEqual(writes,[])
     d.input(key)
     d.input('\r')
-    d.screen('busy')
+    assert.equal(d.state,'input_guard')
     d.deliver('A','skip',()=>{})
     assert.deepEqual(writes,[key,'\r'])
-    d.release()
+    d.screen('busy')
+    assert.equal(d.state,key==='x'?'input_guard':'busy')
     d.deliver('A','stop',()=>{})
     d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ auto mode on')
-    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    assert.deepEqual(writes.slice(2),key==='x'?[]:['\x1b','\x03'])
     d.end()
   }
 })
@@ -62,12 +63,12 @@ test('the Claude bypass warning requires manual input and only preserves an unto
     assert.deepEqual(writes,[])
     d.input(key)
     d.input('\r')
-    assert.equal(d.state,'manual')
+    assert.equal(d.state,'input_guard')
     d.screen('busy')
-    d.release()
+    assert.equal(d.state,key==='x'?'input_guard':'busy')
     d.deliver('USER Pthahnix','stop',()=>{})
     d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ bypass permissions on')
-    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    assert.deepEqual(writes.slice(2),key==='x'?[]:['\x1b','\x03'])
     d.end()
   }
 })
@@ -98,7 +99,7 @@ test('the first human key cancels every remaining automatic write, even after re
   d.screen('busy')
   deliver()
   d.input('你')
-  assert.equal(d.state,'manual')
+  assert.equal(d.state,'input_guard')
   d.screen('idle')
   deliver()
   assert.deepEqual(writes,[interrupt('codex'),'你'])
@@ -200,7 +201,7 @@ test('manual input gets through even if recording a failed receipt throws',()=>{
   d.input('human draft')
   d.screen('idle')
   assert.deepEqual(writes,['\x1b','human draft'])
-  assert.equal(d.state,'manual')
+  assert.equal(d.state,'input_guard')
 })
 test('worker confirmation determines submission and a lost connection never acknowledges a write',()=>{
   const events=[]
@@ -380,7 +381,7 @@ test('the first Claude interrupt recognises only an untouched startup task',()=>
     driver.screen('blocked','──────\n❯ '+(draft??initialTask)+'\n──────\n  ⏵⏵ auto mode on')
     driver.screen('idle')
     if (draft===initialTask) confirmClaude(driver,'[Ekko · Vega] stop')
-    assert.deepEqual(writes,draft===initialTask?['\x1b','\x03',paste('[Ekko · Vega] stop').slice(0,-1),'\r']:draft===null?['x','\x1b']:['\x1b'])
+    assert.deepEqual(writes,draft===initialTask?['\x1b','\x03',paste('[Ekko · Vega] stop').slice(0,-1),'\r']:draft===null?['x']:['\x1b'])
     driver.end()
   }
 })

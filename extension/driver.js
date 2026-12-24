@@ -91,11 +91,13 @@ class Driver {
     this.timeout = timeout
     this.frame = 'starting'
     this.manual = false
+    this.guard = null
     this.ended = false
   }
   get state() {
     if (this.ended) return 'closing'
     if (this.manual) return 'manual'
+    if (this.guard) return 'input_guard'
     if (this.pending) return this.pending.phase==='interrupt' ? 'interrupting' : 'submitting'
     return this.frame
   }
@@ -108,6 +110,8 @@ class Driver {
     return pending
   }
   get detail() {
+    if (this.state === 'input_guard') return this.guard === 'release'
+      ? '等待交还后的空闲空框' : '输入保护中，自动投递已暂停'
     if (this.state !== 'blocked') return ''
     return this.blockedReason || '打开终端检查确认、登录或未识别的输入框'
   }
@@ -128,21 +132,30 @@ class Driver {
   }
   input(data) {
     if (!data || this.ended) return
-    this.manual = true
+    const menuKey = /^(?:\x1b\[[AB]|\r)+$/.test(data)
+    const startup = this.starting && (this.startupMenu || this.frame==='starting' || this.guard==='startup')
+    // A key on either display invalidates any outstanding handback.
+    if (startup && menuKey && (!this.guard || this.guard==='startup')) this.guard='startup'
+    else if (/^[\x08\x15\x7f]$/.test(data)) this.guard='erase'
+    else if (!this.guard && menuKey && this.modal) this.guard='menu'
+    else this.guard='editing'
     this.blockedReason = ''
     // A quick release must not paste or interrupt using the pre-input screen.
     this.frame = 'blocked'
-    if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
+    if (this.guard!=='startup') this.lastTask = null
     const pending = this.clear()
     this.write(data)
     this.changed()
     if (pending && pending.phase !== 'submitted') {
-      try { pending.notify('failed','手动接管') }
+      try { pending.notify('failed','输入保护') }
       catch (error) { console.warn('Ekko receipt:', error.message) }
     }
   }
   release() {
+    if (this.ended || (!this.manual && !this.guard)) return
     this.manual = false
+    this.guard = 'release'
+    this.frame = 'blocked'
     this.changed()
   }
   end() {
@@ -154,6 +167,11 @@ class Driver {
   screen(frame, text='') {
     if (this.ended) return
     const before = this.state
+    const modal = this.modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
+    if (!modal && !this.manual && (
+      (this.guard==='startup' && frame==='busy') ||
+      (frame==='idle' && ['release','erase','menu','startup'].includes(this.guard))
+    )) this.guard=null
     this.frame = frame
     if (frame !== 'blocked') this.blockedReason = ''
     if (frame==='busy' || frame==='idle') this.starting = false
@@ -162,7 +180,6 @@ class Driver {
       (text.includes('WARNING: Claude Code running in Bypass Permissions mode') && text.includes('Yes, I accept')))
     const p = this.pending
     if (p && !this.manual) {
-      const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
       if (p.phase==='interrupt') {
         clearTimeout(this.settle)
         if (frame==='idle') {
@@ -252,6 +269,7 @@ class Driver {
     const text = '[Ekko · ' + source + '] ' + body.replace(/\r\n/g,'\n')
     const data = paste(text)
     if (this.manual) return notify('failed','手动接管')
+    if (this.guard) return notify('failed','输入保护')
     if (this.pending) return notify('failed','上一条输入尚未生效')
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
