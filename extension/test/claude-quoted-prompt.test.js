@@ -38,6 +38,7 @@ for (const source of ['USER Pthahnix', 'PEER Reed']) {
 
 test('a quoted prompt cannot hide a changed draft or confirmation', t => {
   for (const [above, below, extra] of [
+    ['', '\n❯ new unframed draft', ''],
     ['Enter to confirm\n', '', ''], ['', '\nPermission required', ''], ['', '', ' edit'],
     ['', '', '\n────────────\n❯ '],
   ]) {
