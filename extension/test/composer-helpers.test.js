@@ -32,3 +32,16 @@ test('resolveSendKey supports configurable ctrlEnter and enter modes while prote
   assert.match(shortcutFooter('ctrlEnter'), /Ctrl \+ Enter 发送.*Enter 换行/)
   assert.match(shortcutFooter('enter'), /Enter 发送.*Shift \+ Enter 换行/)
 })
+
+test('shouldGroupMessage groups consecutive messages by the same author within 3 minutes', () => {
+  const { shouldGroupMessage } = require('../media/composer-helpers')
+  const a = { author: 'Tess', icon: 'code', stamp: '2026/12/24 16:10:00' }
+  const b = { author: 'Tess', icon: 'code', stamp: '2026/12/24 16:12:30' }
+  const late = { author: 'Tess', icon: 'code', stamp: '2026/12/24 16:14:00' }
+  const renamedIcon = { author: 'Tess', icon: 'rocket', stamp: '2026/12/24 16:11:00' }
+  const other = { author: 'Mira', icon: 'code', stamp: '2026/12/24 16:11:00' }
+  assert.equal(shouldGroupMessage(a, b), true)
+  assert.equal(shouldGroupMessage(a, late), false)
+  assert.equal(shouldGroupMessage(a, renamedIcon), false)
+  assert.equal(shouldGroupMessage(a, other), false)
+})

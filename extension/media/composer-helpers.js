@@ -36,6 +36,28 @@ function shortcutFooter(mode = 'ctrlEnter') {
     : '↑ ↓ 输入历史　·　Enter 发送　·　Shift + Enter 换行'
 }
 
-const api = { INACTIVE_STATES, normalizeSendMode, selectableAgents, resolveSendKey, shortcutFooter }
+function parseStampMs(stamp) {
+  const m = String(stamp || '').match(/^(\d{4})\/(\d{2})\/(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/)
+  if (!m) return NaN
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+}
+
+function shouldGroupMessage(prev, next, windowMs = 180000) {
+  if (!prev || !next) return false
+  if (prev.author !== next.author || (prev.icon || '') !== (next.icon || '')) return false
+  const a = parseStampMs(prev.stamp)
+  const b = parseStampMs(next.stamp)
+  return Number.isFinite(a) && Number.isFinite(b) && b >= a && (b - a) <= windowMs
+}
+
+const api = {
+  INACTIVE_STATES,
+  normalizeSendMode,
+  selectableAgents,
+  resolveSendKey,
+  shortcutFooter,
+  parseStampMs,
+  shouldGroupMessage,
+}
 if (typeof module !== 'undefined') module.exports = api
 if (typeof window !== 'undefined') window.ekkoComposer = api
