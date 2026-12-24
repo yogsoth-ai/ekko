@@ -2,7 +2,8 @@
 
 const { createHash, randomBytes } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
-const { join } = require('node:path')
+const { mkdirSync, renameSync, rmSync, writeFileSync } = require('node:fs')
+const { dirname, join } = require('node:path')
 
 const claimsSchema = `
   CREATE TABLE IF NOT EXISTS channel_claims (
@@ -450,6 +451,38 @@ class Claims {
       return claim
     } catch (error) {
       this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  commitFenced(actor, idOrTaskKey, expectedEpoch, outPath, content) {
+    if (!actor?.id) throw Error('invalid actor')
+    if (!Number.isInteger(expectedEpoch) || expectedEpoch < 1) throw Error('invalid expectedEpoch')
+    if (typeof outPath !== 'string' || !outPath.trim()) throw Error('outPath is required')
+    const tmpPath = outPath + '.epoch-' + expectedEpoch + '.tmp'
+    mkdirSync(dirname(outPath), { recursive: true })
+    writeFileSync(tmpPath, content)
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = this.get(idOrTaskKey)
+      if (!existing) throw Error('unknown claim')
+      if (existing.state !== 'active') throw Error('claim is not active: ' + existing.state)
+      if (existing.ownerId !== actor.id) throw Error('stale owner: owned by ' + existing.ownerName)
+      if (existing.epoch !== expectedEpoch) throw Error('stale epoch: expected ' + existing.epoch)
+      renameSync(tmpPath, outPath)
+      this.db.prepare(`
+        UPDATE channel_claims
+        SET out_path = ?, output_committed = 1,
+            updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+        WHERE id = ? AND epoch = ?
+      `).run(outPath, existing.claimId, expectedEpoch)
+      const updated = this.get(existing.claimId)
+      this.db.exec('COMMIT')
+      return updated
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      rmSync(tmpPath, { force: true })
       throw error
     }
   }

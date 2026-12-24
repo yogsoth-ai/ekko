@@ -188,3 +188,30 @@ test('reconcile requires three-factor evidence for takeover and fences stale epo
   assert.equal(done.state, 'done')
   assert.equal(done.summary, 'done')
 })
+
+test('commitFenced blocks zombie epoch writers and atomically publishes current epoch', t => {
+  const { readFileSync, existsSync } = require('node:fs')
+  const { root, claims } = openProject(t)
+  const outPath = join(root, 'artifacts', 'export.json')
+
+  const c1 = claims.claim(vale, 'fenced-export', { pid: 7001, outPath, idempotent: false })
+  claims.markOwnerOffline(vale.id, 'interrupted')
+  claims.acquireInspect(reed, c1.claimId)
+  const { claim: c2 } = claims.reconcile(reed, c1.claimId, {
+    jobState: 'dead', sessionExited: true, outputCommitted: false, takeover: true, pid: 7002,
+  })
+  assert.equal(c2.epoch, 2)
+
+  // Current owner epoch=2 commits cleanly
+  const committed = claims.commitFenced(reed, c2.claimId, 2, outPath, JSON.stringify({ epoch: 2, ok: true }))
+  assert.equal(committed.outputCommitted, true)
+  assert.equal(JSON.parse(readFileSync(outPath, 'utf8')).epoch, 2)
+
+  // Late zombie epoch=1 write must fail and leave target file untouched & tmp cleaned up
+  assert.throws(
+    () => claims.commitFenced(vale, c1.claimId, 1, outPath, JSON.stringify({ epoch: 1, stale: true })),
+    /stale/
+  )
+  assert.equal(JSON.parse(readFileSync(outPath, 'utf8')).epoch, 2)
+  assert.equal(existsSync(outPath + '.epoch-1.tmp'), false)
+})
