@@ -145,7 +145,7 @@ class Driver {
           // Claude may paint an empty row before it restores the interrupted input.
           if(this.cli==='claude' && this.lastTask && !p.cleared) {
             this.settle=setTimeout(()=>{
-              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p,true)
+              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p)
             },120)
             this.settle.unref()
           } else this.submit(p)
@@ -196,8 +196,9 @@ class Driver {
       this.changed()
     })
   }
-  submit(p, verify=false) {
-    if (this.cli==='gemini' || verify) {
+  submit(p) {
+    // Both CLIs can consume an inline Enter before the pasted text is ready.
+    if (this.cli==='gemini' || this.cli==='claude') {
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)

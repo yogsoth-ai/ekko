@@ -37,6 +37,31 @@ for (const sender of ['USER Pthahnix', 'PEER Reed']) {
   })
 }
 
+for (const route of ['idle','cleared']) {
+  test('Claude waits for the actual paste after '+route+' before sending Enter', () => {
+    const writes=[], statuses=[]
+    const driver=new Driver('claude',(data,ack)=>{ writes.push(data); ack?.() },()=>{},{initialTask:'prior request'})
+    const paint=text=>driver.screen(classify('claude',text,1),text)
+    driver.screen(route==='idle'?'idle':'busy')
+    driver.deliver('USER Pthahnix','检查输入',s=>statuses.push(s))
+    if (route==='cleared') {
+      paint(composer('prior request'))
+      paint(composer(''))
+      assert.deepEqual(writes.splice(0,2),['\x1b','\x03'])
+    }
+    const expected='[Ekko · USER Pthahnix] 检查输入'
+    assert.deepEqual(writes,['\x1b[200~'+expected+'\x1b[201~'])
+    paint(composer(expected.slice(0,10)))
+    assert.equal(writes.length,1)
+    paint(composer(expected))
+    paint(composer(expected))
+    driver.screen('busy')
+    assert.deepEqual(writes.slice(1),['\r'])
+    assert.deepEqual(statuses.slice(-2),['submitted','working'])
+    driver.end()
+  })
+}
+
 test('Claude never commits an incomplete paste on timeout', t => {
   const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed')
   paint(composer(expected.slice(0, 9)))
