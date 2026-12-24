@@ -166,6 +166,10 @@ class Room {
     const sender = human ? owner : this.member(actor)
     switch (req?.type) {
       case 'members': return {members:this.members()}
+      case 'confirm-turn': {
+        if (human || req.id!==undefined) throw Error('仅限当前会话确认真人发言')
+        return {confirmed:sender.peer.driver.confirmHumanTurn()}
+      }
       case 'icons': return {icons}
       case 'receipts':
       case 'history':

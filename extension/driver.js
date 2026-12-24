@@ -67,6 +67,14 @@ function composer(cli, text) {
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
 const compact = s=>s.replace(/\s+/gu,'')
+// A visible draft can arm Enter, but only the receiving agent can attest
+// that the CLI actually handed it a new, direct human message.
+function humanDraft(cli,text) {
+  const draft = cli==='codex'
+    ? text.trimEnd().split(/\r?\n/).slice(-7).findLast(line=>/^\s*›/.test(line))?.replace(/^\s*›\s*/,'')
+    : composer(cli,text)
+  return !!draft && !/^(?:\/|\[Ekko · |\[Pasted text\b)/i.test(draft)
+}
 function matchesDraft(cli, text, expected) {
   if (!expected) return false
   const draft = composer(cli,text)
@@ -132,12 +140,16 @@ class Driver {
   }
   input(data) {
     if (!data || this.ended) return
+    const submit = data==='\r' && this.hasDraft && !this.pasting
+    this.hasDraft=false
+    for (const mark of data.matchAll(/\x1b\[20([01])~/g)) this.pasting=mark[1]==='0'
     const menuKey = /^(?:\x1b\[[AB]|\r)+$/.test(data)
     const startup = this.starting && (this.startupMenu || this.frame==='starting' || this.guard==='startup')
     // A key on either display invalidates any outstanding handback.
     if (startup && menuKey && (!this.guard || this.guard==='startup')) this.guard='startup'
     else if (/^[\x08\x15\x7f]$/.test(data)) this.guard='erase'
-    else if (!this.guard && menuKey && this.modal) this.guard='menu'
+    else if ((!this.guard || this.guard==='menu') && menuKey && this.modal) this.guard='menu'
+    else if (submit) this.guard='sent'
     else this.guard='editing'
     this.blockedReason = ''
     // A quick release must not paste or interrupt using the pre-input screen.
@@ -151,10 +163,18 @@ class Driver {
       catch (error) { console.warn('Ekko receipt:', error.message) }
     }
   }
+  confirmHumanTurn() {
+    if (this.ended || this.manual || this.guard!=='sent') return false
+    this.manual=true
+    this.guard=null
+    this.changed()
+    return true
+  }
   release() {
     if (this.ended || (!this.manual && !this.guard)) return
     this.manual = false
     this.guard = 'release'
+    this.hasDraft = false
     this.frame = 'blocked'
     this.changed()
   }
@@ -168,7 +188,10 @@ class Driver {
     if (this.ended) return
     const before = this.state
     const modal = this.modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
-    if (!modal && !this.manual && (
+    if (modal && this.guard==='sent') this.guard='editing'
+    this.hasDraft = !this.manual && !modal && frame==='blocked' &&
+      (this.guard==='editing' || this.guard==='erase') && humanDraft(this.cli,text)
+    if (!modal && !this.manual && !this.pasting && (
       (this.guard==='startup' && frame==='busy') ||
       (frame==='idle' && ['release','erase','menu','startup'].includes(this.guard))
     )) this.guard=null

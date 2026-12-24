@@ -47,6 +47,22 @@ test('ekko CLI round-trips claims, inspect, reconcile and scoped routing over na
   const envM = { ...peers[0].env, EKKO_PIPE: server.pipe }
   const envL = { ...peers[1].env, EKKO_PIPE: server.pipe }
 
+  // Only the receiving CLI can confirm a human message in its own terminal.
+  const driver = peers[0].driver
+  driver.input('review')
+  driver.screen('blocked', '› review')
+  assert.deepEqual(await run(['confirm-turn'], envM), { confirmed: false })
+  driver.input('\r')
+  assert.deepEqual(await run(['confirm-turn'], envL), { confirmed: false })
+  await assert.rejects(run(['confirm-turn', a.id], envL))
+  assert.throws(() => room.dispatch('human', { type: 'confirm-turn' }))
+  assert.equal(driver.state, 'input_guard')
+  assert.deepEqual(await run(['confirm-turn'], envM), { confirmed: true })
+  assert.equal(driver.state, 'manual')
+  await assert.rejects(run(['close', 'Meridien'], envL), /接管/)
+  room.dispatch('human', { type: 'release', id: a.id })
+  driver.screen('idle')
+
   // Claim via CLI
   const { claim } = await run(['claim', 'export-v1', '--topic', 'export', '--pid', '7777', '--out', 'out/e.json', '--request', 'c1'], envM)
   assert.equal(claim.ownerName, 'Meridien')

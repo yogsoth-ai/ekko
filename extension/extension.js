@@ -162,7 +162,7 @@ function activate(context) {
       const {room}=entry
       const a=[...room.agents.values()].find(a=>a.peer?.view.tab===tab)
       if(!a)continue
-      if(a.peer.driver.state!=='manual')return
+      if(!['manual','input_guard'].includes(a.peer.driver.state))return
       const choice=await window.showWarningMessage('确认 '+a.name+' 的输入框已清空，可以交还终端？',{modal:true},'交还')
       if(choice==='交还' && !room.closed && a.peer.view.tab===tab) room.dispatch('human',{type:'release',id:a.id})
       return

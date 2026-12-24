@@ -16,6 +16,8 @@ test('selectableAgents immediately excludes closing and close_failed sessions fr
   assert.deepEqual(selectableAgents(roster, '@').map(a => a.name), ['Reed', 'Lynx', 'Sage'])
   assert.deepEqual(selectableAgents(roster, '/edit', 'v').map(a => a.name), [])
   assert.deepEqual(selectableAgents(roster, '/release').map(a => a.name), ['Lynx'])
+  roster.push({ id: '6', name: 'Tess', state: 'input_guard' })
+  assert.deepEqual(selectableAgents(roster, '/release').map(a => a.name), ['Lynx', 'Tess'])
 })
 
 test('resolveSendKey supports configurable ctrlEnter and enter modes while protecting IME composition', () => {
