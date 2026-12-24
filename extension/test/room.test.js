@@ -267,3 +267,30 @@ test('peer soft delivery queues without Esc while busy and closing moves active 
   assert.equal(rec.claim.epoch, 2)
   assert.equal(rec.claim.ownerName, 'Lyra')
 })
+
+test('two peer mentions wait for successive turns and a peer broadcast never interrupts', t=>{
+  const {room,peers,spawn}=project(t)
+  const lead=spawn('Lead')
+  const first=spawn('First')
+  const second=spawn('Second')
+  const {driver,writes}=peers[0]
+  driver.screen('busy')
+  for (const actor of [first,second]) {
+    room.dispatch(actor.id,{type:'say',body:'@Lead report '+actor.name})
+  }
+  assert.deepEqual(writes,[])
+  assert.equal(room.softQueue.size(lead.id),2)
+  for (const actor of [first,second]) {
+    const count=writes.length
+    driver.screen('idle')
+    assert.equal(writes.length,count+1)
+    assert.ok(writes.at(-1).includes('report '+actor.name))
+    driver.screen('busy')
+  }
+  room.dispatch(first.id,{type:'say',body:'status update',all:true})
+  assert.equal(room.softQueue.size(lead.id),1)
+  assert.equal(writes.length,2)
+  assert.ok(!writes.includes('\x1b'))
+  driver.screen('idle')
+  assert.ok(writes.at(-1).includes('status update'))
+})

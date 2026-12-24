@@ -58,7 +58,7 @@ function routePost(post, members = [], claims = [], options = {}) {
     return {
       targets: eligible,
       reason: 'explicit_all',
-      wakeTier: post.soft ? 'soft' : 'urgent',
+      wakeTier: post.urgent || (sender.id === owner.id && !post.soft) ? 'urgent' : 'soft',
       visibility: post.visibility || 'public',
       reference: null,
     }
