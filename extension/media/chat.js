@@ -8,9 +8,12 @@
   window.ekkoAgents = () => room?.agents || []
   const clients = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' }
   const states = {
-    starting: '启动中', idle: '空闲', busy: '工作中', manual: '手动接管',
-    interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', external: '外部会话',
+    starting: '启动中', idle: '空闲', busy: '工作中', manual: '手动接管', input_guard: '输入保护',
+    interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', close_failed: '未确认退出', external: '外部会话',
   }
+  const { renderHighlighted } = window.ekkoHighlight || {}
+  const { renderIconGrid } = window.ekkoIconPicker || {}
+  const { normalizeSendMode, selectableAgents, describeDelivery, resolveSendKey, shortcutFooter, shouldGroupMessage } = window.ekkoComposer || {}
 
   function el(tag, text = '', className = '') {
     const node = document.createElement(tag)
@@ -116,19 +119,29 @@
     submitted: '已提交', delivered: '已送达', working: '已开始处理', interrupting: '打断中',
   }
 
-  function renderMessage(message) {
+  function appendProse(target, text) {
+    const parts = text.split(/(@[\p{L}\p{N}_.-]+)/u)
+    parts.forEach((part, i) => target.append(i % 2 ? el('mark', part) : part))
+  }
+
+  function renderMessage(message, grouped = false) {
     const mine = message.author === room.user
-    const item = el('article', '', mine ? 'me' : color(message.author))
+    const cls = (mine ? 'me' : color(message.author)) + (grouped ? ' grouped' : '')
+    const item = el('article', '', cls)
     item.dataset.id = message.id
     const meta = el('div', '', 'metadata')
+    meta.dataset.id = message.id
     const name = el('b', message.author)
     const stamp = el('time', message.stamp)
     if (mine) meta.append(name, stamp)
     else meta.append(icon(message.icon), stamp, name)
 
     const body = el('p')
-    const parts = message.body.split(/(@[\p{L}\p{N}_.-]+)/u)
-    parts.forEach((text, i) => body.append(i % 2 ? el('mark', text) : text))
+    if (renderHighlighted) {
+      body.append(renderHighlighted(message.body, document, { renderText: appendProse }))
+    } else {
+      appendProse(body, message.body)
+    }
     item.append(meta, body, renderReceipts(message))
     return item
   }
@@ -166,12 +179,15 @@
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 12
   feed.onscroll = () => { latest.hidden = atBottom() }
 
+  let lastRendered = null
+
   // State contains a sliding window. Keep older nodes, replacing just the receipts that changed.
   function mergeMessages(messages, history = false) {
     const follow = !history && atBottom()
     const anchor = history && log.firstElementChild
     const top = anchor && anchor.getBoundingClientRect().top
     const fragment = document.createDocumentFragment()
+    let prev = history ? null : lastRendered
     for (const message of messages) {
       const previous = rows.get(message.id)
       const receipts = JSON.stringify(message.deliveries)
@@ -180,11 +196,15 @@
           previous.node.lastElementChild.replaceWith(renderReceipts(message))
           previous.receipts = receipts
         }
+        prev = message
         continue
       }
-      const node = renderMessage(message)
+      const grouped = !!(shouldGroupMessage && shouldGroupMessage(prev, message))
+      const node = renderMessage(message, grouped)
       fragment.append(node)
-      rows.set(message.id, { node, receipts })
+      rows.set(message.id, { node, receipts, message })
+      prev = message
+      if (!history) lastRendered = message
     }
     if (history) {
       older.disabled = false
@@ -203,12 +223,45 @@
   }
 
   const draft = $('draft')
+  const draftHighlight = $('draftHighlight')
   const saved = vscode.getState() || {}
   const entries = saved.entries || []
+  let sendMode = normalizeSendMode ? normalizeSendMode(saved.sendMode) : 'ctrlEnter'
   let pointer = entries.length
   let scratch = ''
   let pending
   draft.value = saved.draft || ''
+
+  function syncDraftHighlight() {
+    if (!draftHighlight || !renderHighlighted) return
+    const value = draft.value
+    const trailing = value.endsWith('\n') ? value + ' ' : value
+    draftHighlight.replaceChildren(renderHighlighted(trailing, document))
+    draftHighlight.scrollTop = draft.scrollTop
+    draftHighlight.scrollLeft = draft.scrollLeft
+  }
+
+  function applySendMode(nextMode) {
+    sendMode = normalizeSendMode ? normalizeSendMode(nextMode) : 'ctrlEnter'
+    if ($('shortcutHint') && shortcutFooter) $('shortcutHint').textContent = shortcutFooter(sendMode)
+    if ($('shortcutToggle')) $('shortcutToggle').textContent = sendMode === 'ctrlEnter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
+    $('go').title = sendMode === 'ctrlEnter' ? '发送 (Ctrl+Enter)' : '发送 (Enter)'
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
+  }
+
+  if ($('shortcutToggle')) {
+    $('shortcutToggle').onclick = () => {
+      applySendMode(sendMode === 'ctrlEnter' ? 'enter' : 'ctrlEnter')
+      draft.focus()
+    }
+  }
+  draft.onscroll = () => {
+    if (!draftHighlight) return
+    draftHighlight.scrollTop = draft.scrollTop
+    draftHighlight.scrollLeft = draft.scrollLeft
+  }
+  applySendMode(sendMode)
+  syncDraftHighlight()
 
   const panel = $('panel')
   let editing
@@ -224,8 +277,29 @@
       : launchMode(cli) + ' · ' + effort
   }
 
+  let showAllIcons = false
+
+  function refreshIconGrid(query = '') {
+    const grid = $('iconGrid')
+    if (!grid || !room || !renderIconGrid) return
+    const selected = $('icon').value.trim()
+    renderIconGrid(grid, room.icons, {
+      selected,
+      query,
+      showAll: showAllIcons,
+      onToggleAll: next => {
+        showAllIcons = next
+        refreshIconGrid(query)
+      },
+    }, picked => {
+      $('icon').value = picked
+      previewIcon()
+      refreshIconGrid('')
+    })
+  }
+
   function previewIcon() {
-    const value = $('icon').value
+    const value = $('icon').value.trim()
     $('sample').replaceChildren(icon(room.icons.includes(value) ? value : 'question'))
   }
 
@@ -234,6 +308,7 @@
     editing = agent
     invokingCommand = command
     submitted = null
+    showAllIcons = false
     $('settings').reset()
     $('problem').hidden = true
     $('save').disabled = false
@@ -244,11 +319,11 @@
     let n = 1
     while (room.agents.some(a => a.name === 'Agent' + n)) n++
     $('nick').value = agent?.name || 'Agent' + n
-    if (!$('icons').children.length) $('icons').replaceChildren(...room.icons.map(name => new Option(name, name)))
     $('icon').value = agent?.icon || { codex: 'terminal', claude: 'code', gemini: 'beaker' }[cli]
     $('prompt').value = prompt
     showOptions()
     previewIcon()
+    refreshIconGrid('')
     panel.showModal()
     $('nick').select()
   }
@@ -284,7 +359,11 @@
   }
   $('cancel').onclick = () => panel.close()
   $('launch').onclick = () => settings()
-  $('icon').oninput = previewIcon
+  $('icon').oninput = () => {
+    previewIcon()
+    const typed = $('icon').value.trim()
+    refreshIconGrid(room?.icons.includes(typed) ? '' : typed)
+  }
   $('icon').onfocus = () => $('icon').select()
   $('cli').onchange = showOptions
   panel.onclose = () => { submitted = null }
@@ -330,8 +409,9 @@
       if (!Object.hasOwn(clients, cli)) return showError('请选择 codex、claude 或 gemini')
       return settings(null, cli, rest, command)
     }
-    const agent = room.agents.find(a => a.name === arg.replace(/^@/, ''))
-    if (!agent || rest) return showError('请指定一个会话，例如 ' + op + ' @Reed')
+    const active = selectableAgents ? selectableAgents(room.agents, op) : room.agents
+    const agent = active.find(a => a.name === arg.replace(/^@/, ''))
+    if (!agent || rest) return showError('请指定一个可操作的会话，例如 ' + op + ' @Reed')
     if (op === '/release' && agent.state !== 'manual') return showError('该终端未被手动接管')
     commandAction(op, agent, command)
   }
@@ -347,12 +427,15 @@
     showChoices(options)
   }
 
-  function agentChoices(op, prefix, command) {
-    const options = room.agents
-      .filter(a => (op !== '/release' || a.state === 'manual') && a.name.toLowerCase().startsWith(prefix.toLowerCase()))
+  let openPickerContext = null
+
+  function agentChoices(op, prefix, command, silent = false) {
+    const pool = selectableAgents ? selectableAgents(room.agents, op, prefix) : room.agents
+    const options = pool
       .map(a => ['@' + a.name, commands[op], () => commandAction(op, a, command)])
     showChoices(options)
-    if (!options.length && !prefix) showError('暂无可操作的会话')
+    openPickerContext = options.length ? { kind: 'agent', op, prefix, command } : null
+    if (!options.length && !prefix && !silent) showError('暂无可操作的会话')
   }
 
   $('slash').onclick = () => {
@@ -376,6 +459,7 @@
 
   function showChoices(options) {
     choices = options
+    if (!choices.length) openPickerContext = null
     picker.hidden = !choices.length
     picker.replaceChildren()
     draft.removeAttribute('aria-activedescendant')
@@ -415,8 +499,8 @@
     if (room && target) return agentChoices(target[1], target[2], text)
     const token = mentionAtCaret()
     if (!token || !room) return showChoices([])
-    const options = room.agents
-      .filter(agent => agent.name.toLowerCase().startsWith(token.slice(1).toLowerCase()))
+    const pool = selectableAgents ? selectableAgents(room.agents, '@', token.slice(1)) : room.agents
+    const options = pool
       .map(agent => ['@' + agent.name, clients[agent.cli] + ' · ' + states[agent.state], () => insertMention(agent.name)])
     showChoices(options)
   }
@@ -424,21 +508,17 @@
   $('at').onclick = () => insertMention('')
 
   function deliveryHint(body) {
+    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending)
     if (pending) return '等待频道确认…'
     if (body.trimStart().startsWith('/')) return '会话操作'
-    const names = new Set()
-    for (const [token] of mentions(body)) {
-      const name = token.slice(1).replace(/\.+$/, '')
-      if (token[0] !== '@' || !room?.agents.some(agent => agent.name === name)) return '请核对收件人'
-      names.add(name)
-    }
-    return names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
+    return '广播 · 会打断工作中的收件人'
   }
 
   function updateInput() {
     $('go').disabled = !room || !draft.value.trim() || !!pending
     $('hint').textContent = deliveryHint(draft.value)
-    vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
+    syncDraftHighlight()
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
   }
 
   function remember(text) {
@@ -492,18 +572,22 @@
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) complete()
   }
   draft.onkeydown = event => {
-    if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
-    if (choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
+    if (event.isComposing || event.keyCode === 229) return
+    const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+    if (plain && choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
       event.preventDefault()
       if (event.key === 'Escape') showChoices([])
       else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') highlight(choice + (event.key === 'ArrowUp' ? -1 : 1))
       else if (!event.repeat) choices[choice][2]()
       return
     }
-    if (event.key === 'Enter') {
+    const action = resolveSendKey ? resolveSendKey(event, sendMode) : (plain && event.key === 'Enter' ? 'send' : 'other')
+    if (action === 'send') {
       event.preventDefault()
       if (!event.repeat) send()
-    } else recall(event)
+      return
+    }
+    if (plain && action === 'other') recall(event)
   }
 
   window.addEventListener('message', ({ data }) => {
@@ -537,6 +621,14 @@
     $('project').title = room.project
     renderMembers()
     updateSettings()
+    if (!picker.hidden) {
+      if (openPickerContext?.kind === 'agent') {
+        const { op, prefix, command } = openPickerContext
+        agentChoices(op, prefix, command, true)
+      } else {
+        complete()
+      }
+    }
     $('channel').textContent = room.project.split(/[\\/]/).filter(Boolean).at(-1)
     mergeMessages(room.messages)
   })
