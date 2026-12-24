@@ -186,7 +186,7 @@ test('Windows CLI installs in an isolated profile with literal arguments and rep
         const vsix = args[args.indexOf('--install-extension') + 1]
         fs.writeFileSync(process.env.RECORD, JSON.stringify({ args, data: fs.readFileSync(vsix, 'utf8') }))
       } else if (args.includes('--version')) console.log('1.151.0\\nx\\nx64')
-      else if (args.includes('--list-extensions')) console.log('yogsoth-ai.ekko@2.0.0')
+      else if (args.includes('--list-extensions')) console.log('yogsoth-ai.ekko@2.1.0')
       else process.exit(3)
     `)
     const env = {

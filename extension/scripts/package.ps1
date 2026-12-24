@@ -15,6 +15,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo "skills\$skill\SKILL.md"),(Join-Path $repo 'LICENSE') -Destination $folder
         $script = if ($skill -eq 'ekko-init') { 'init.cjs' } else { 'ekko.cjs' }
         Copy-Item -LiteralPath (Join-Path $repo "skills\$skill\scripts\$script") -Destination (Join-Path $folder 'scripts')
+        if ($skill -eq 'ekko-chat') {
+            Copy-Item -LiteralPath (Join-Path $repo 'skills\ekko-chat\scripts\ekko-attach.cjs') -Destination (Join-Path $folder 'scripts')
+        }
         tar.exe -a -cf (Join-Path $release "$skill.zip") -C $stage $skill
         if ($LASTEXITCODE) { throw "Failed to package $skill" }
         $archives += "$skill.zip"

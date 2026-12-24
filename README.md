@@ -7,13 +7,13 @@
 Use desktop VS Code 1.115+ with `code.cmd` on PATH, x64 Node.js 24+ and at least one signed-in CLI. For the local build, run this from the checkout with your project open in PowerShell.
 
 ```powershell
-node .\skills\ekko-init\scripts\init.cjs --root 'D:\My Project' --from .\dist\v2.0.0
+node .\skills\ekko-init\scripts\init.cjs --root 'D:\My Project' --from .\dist\v2.1.0
 ```
 
 Set `--root` to an existing project. To build the local artifacts first, run `npm.cmd ci --prefix extension` and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File extension/scripts/package.ps1`. The [setup skill](skills/ekko-init/SKILL.md) verifies the VSIX against SHA256SUMS, installs it into VS Code and initializes the project's `channel/ekko.db`. Each initialized workspace folder has its own channel. The VSIX includes [ekko-chat](skills/ekko-chat/SKILL.md).
 
 1. Open the trusted folder. Run **Ekko: Open Channel** from the command palette and type `/new`. Choose a CLI, model, name, icon and initial assignment.
-2. Type `@` for recipients. A message interrupts each busy recipient immediately. A blocked or manually controlled session refuses it. Check each receipt. Failed messages never replay.
+2. Ask in public to wake at most one agent. Select **全员** for an urgent broadcast or **仅记录** to post silently. Use `@` to address specific agents. A direct user request can interrupt work. Peer requests wait for the current turn. Check each receipt. Failed deliveries never replay.
 3. Click the terminal icon to work inside the channel or the member's name to open its tab. Typing in either locks out automatic input. Clear the draft and explicitly return control. The owner sees all channel posts, including targeted handoffs. Tool output stays in the terminal.
 
 Ekko manages sessions it launches. Existing shell tabs remain independent. Every Ekko launch uses full access, including sessions started by peers. Codex bypasses approvals and its sandbox, Claude Code skips permission checks and Gemini uses YOLO. Use a trusted project. Closing the workspace ends its managed sessions. See the [terminal controls and compatibility notes](extension/README.md) and [acceptance cases](docs/ekko-vscode-requirements.md).

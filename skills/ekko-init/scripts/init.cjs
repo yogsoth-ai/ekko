@@ -174,7 +174,7 @@ function onPath(...names) {
   }
 }
 
-function vscode() {
+function vscode(expected) {
   // Follow the installed launcher's versioned cli.js path without interpreting CMD syntax.
   const launcher = onPath('code.cmd')
   if (!launcher) throw new Error('Add the VS Code bin directory to PATH (code.cmd missing)')
@@ -204,8 +204,8 @@ function vscode() {
   return vsix => {
     code('--install-extension', vsix, '--force')
     const extensions = code('--list-extensions', '--show-versions').split(/\r?\n/)
-    if (!extensions.includes('yogsoth-ai.ekko@2.0.0')) {
-      throw new Error('VS Code did not report yogsoth-ai.ekko@2.0.0 after installation')
+    if (!extensions.includes(expected)) {
+      throw new Error('VS Code did not report ' + expected + ' after installation')
     }
   }
 }
@@ -215,13 +215,15 @@ async function main(args) {
   if (process.platform !== 'win32' || process.arch !== 'x64' || parseInt(process.versions.node) < 24) {
     throw new Error('Requires Windows x64 and Node.js 24+ x64')
   }
-  const install = vscode()
+  // Downloads stay pinned to the published release until the next release exists.
+  const expected = 'yogsoth-ai.ekko@' + (config.from ? '2.1.0' : '2.0.0')
+  const install = vscode(expected)
   for (const name of ['codex', 'claude', 'gemini']) {
     const cli = onPath(name + '.exe', name + '.cmd')
     console.log(name + (cli ? ' found on PATH: ' + cli : ' missing from PATH'))
   }
   const file = await bootstrap(config, { install })
-  console.log('Verified and installed yogsoth-ai.ekko@2.0.0')
+  console.log('Verified and installed ' + expected)
   console.log('Channel ready: ' + file)
   console.log('Open this project in VS Code and run Ekko: Open Channel.')
 }
