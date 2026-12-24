@@ -86,7 +86,9 @@ function socketEndpoint(root, opts = {}) {
   const full = p.join(base, 'ekko-' + key + '.sock')
   // POSIX sockaddr_un.sun_path is limited to 108 bytes (104 on macOS).
   if (Buffer.byteLength(full, 'utf8') <= 100) return full
-  return p.join(base, 'ekko-' + key.slice(0, 24) + '.sock')
+  const compact = p.join(base, 'ekko-' + key.slice(0, 24) + '.sock')
+  if (Buffer.byteLength(compact, 'utf8') <= 100) return compact
+  return p.join('/tmp', 'ekko-' + key.slice(0, 24) + '.sock')
 }
 
 function clipboardMode(opts = {}) {
