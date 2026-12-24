@@ -81,3 +81,22 @@ test('a closing peer cannot receive or redirect an explicit mention while its pr
   assert.deepEqual(replacement.writes, [])
   assert.deepEqual(room.dispatch(replacement.id, { type: 'history' }).messages, [])
 })
+
+test('a repeated group mention never falls back to broadcast after a target begins closing', t => {
+  const { room, spawn, say } = channel(t)
+  const owner = spawn('Owner')
+  const reviewer = spawn('Reviewer')
+  const observer = spawn('Observer')
+  const body = '@Owner @Reviewer verify export'
+  say(body)
+  owner.driver.screen('busy')
+  reviewer.driver.screen('busy')
+  const before = room.state().messages
+  const writes = owner.writes.slice()
+  assert.equal(writes.length, 1)
+  room.dispatch('human', { type: 'close', id: reviewer.id })
+  assert.throws(() => say(body), /recipient/)
+  assert.deepEqual(room.state().messages, before)
+  assert.deepEqual(owner.writes, writes)
+  assert.deepEqual(observer.writes, [])
+})
