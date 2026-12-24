@@ -1,5 +1,6 @@
 'use strict'
 
+const { EventEmitter } = require('node:events')
 const { statSync } = require('node:fs')
 const { join } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -39,8 +40,9 @@ const goSchema = `
   );
 `
 
-class History {
+class History extends EventEmitter {
   constructor(root) {
+    super()
     const file = join(root, 'channel', 'ekko.db')
     const empty = statSync(file).size === 0
     const db = this.db = new DatabaseSync(file)
@@ -106,20 +108,31 @@ class History {
   }
 
   update(id, targetId, status, reason = '') {
-    this.db.prepare(`
+    const { changes } = this.db.prepare(`
       UPDATE channel_deliveries SET status=?, reason=? WHERE message=? AND target=?
-    `).run(status, reason, id, targetId)
+        AND (status <> ? OR reason <> ?)
+    `).run(status, reason, id, targetId, status, reason)
+    if (changes) this.emit('receipt', id)
   }
 
   page(viewerId = owner.id, before = Number.MAX_SAFE_INTEGER, limit = 60) {
     if (viewerId === owner.id) this.indexLegacy()
+    return this.#read(viewerId, 'id < ?', before, limit)
+  }
+
+  byIds(viewerId, ids) {
+    if (!ids.length) return []
+    return this.#read(viewerId, 'id IN (SELECT value FROM json_each(?))', JSON.stringify(ids), ids.length)
+  }
+
+  #read(viewerId, filter, value, limit) {
     const rows = this.db.prepare(`
       SELECT id, stamp, author, icon, body, legacy FROM channel_messages
-      WHERE id < ? AND (? = 'human' OR sender = ? OR EXISTS (
+      WHERE ${filter} AND (? = 'human' OR sender = ? OR EXISTS (
         SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
       ))
       ORDER BY id DESC LIMIT ?
-    `).all(before, viewerId, viewerId, viewerId, limit).reverse()
+    `).all(value, viewerId, viewerId, viewerId, limit).reverse()
     const deliveries = this.db.prepare(`
       SELECT name, status, reason FROM channel_deliveries WHERE message=? ORDER BY rowid
     `)

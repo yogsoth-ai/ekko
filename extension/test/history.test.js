@@ -100,6 +100,39 @@ test('a project keeps original identities and individual receipts across restart
   assert.deepEqual(open(t).page(), [])
 })
 
+test('receipt refresh selects only requested messages visible to the original viewer', t => {
+  const history = open(t)
+  const first = history.append(vega, '@Reed old', [reed])
+  const hidden = history.append(lin, '@Pthahnix private', [owner])
+  for (let i = 0; i < 61; i++) history.append(owner, 'later', [reed])
+  const last = history.append(reed, '@Vega reply', [vega])
+  history.update(first, reed.id, 'failed', 'offline')
+  const ids = [last, hidden, first, first, last + 1]
+  assert.equal(history.page(reed.id).length, 60)
+  assert.deepEqual(history.byIds(reed.id, ids).map(m => m.id), [first, last])
+  assert.deepEqual(history.byIds('replacement', ids), [])
+  assert.deepEqual(history.byIds(owner.id, ids).map(m => m.id), [first, hidden, last])
+  assert.deepEqual(history.byIds(reed.id, [first])[0].deliveries,
+    [{ name: 'Reed', status: 'failed', reason: 'offline' }])
+  assert.deepEqual(history.byIds(reed.id, []), [])
+})
+
+test('only a changed, persisted receipt notifies the panel of this project', t => {
+  const history = open(t)
+  const other = open(t)
+  const id = history.append(vega, 'review', [reed])
+  const reasons = []
+  history.on('receipt', message => {
+    reasons.push(history.byIds(vega.id, [message])[0].deliveries[0].reason)
+  })
+  other.update(other.append(vega, 'other', [reed]), reed.id, 'failed', 'other')
+  history.update(id, 'missing', 'failed', 'missing')
+  history.update(id, reed.id, 'failed', 'offline')
+  history.update(id, reed.id, 'failed', 'offline')
+  history.update(id, reed.id, 'failed', 'timeout')
+  assert.deepEqual(reasons, ['offline', 'timeout'])
+})
+
 test('a broken target snapshot cannot leave a partial message in the channel', t => {
   const history = open(t)
   assert.throws(() => history.append(vega, 'test', [lin, { ...reed, id: null }]))

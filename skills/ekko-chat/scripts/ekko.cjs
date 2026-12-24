@@ -25,7 +25,7 @@ function request(payload, env=process.env) {
 async function run(args, env=process.env) {
   const [type, ...rest]=args
   if (['members','icons'].includes(type)) return request({type},env)
-  if (type==='history') return request({type,before:rest.length?Number(rest[0]):undefined},env)
+  if (type==='history'||type==='receipts') return request({type,before:rest.length?Number(rest[0]):undefined},env)
   if (type==='say') return request({type,body:rest[0]==='--stdin'?fs.readFileSync(0,'utf8'):rest.join(' ')},env)
   if (type==='new') {
     const [cli,...opts]=rest

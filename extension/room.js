@@ -90,8 +90,13 @@ class Room {
     switch (req?.type) {
       case 'members': return {members:this.members()}
       case 'icons': return {icons}
+      case 'receipts':
       case 'history':
         if (req.before!==undefined && !Number.isSafeInteger(req.before)) throw Error('无效的消息编号')
+        if (req.type==='receipts') {
+          const { summarize } = require('./receipt-summary')
+          return summarize(this.history.page(actor,req.before))
+        }
         return {type:'history',messages:this.history.page(actor,req.before)}
       case 'new': return this.spawn(req,sender)
       case 'say': return this.say(sender,req.body)
