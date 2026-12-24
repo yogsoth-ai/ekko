@@ -51,7 +51,7 @@ test('replacing the terminal icon keeps the same session, draft, title and first
   first.pty.handleInput('stale')
   second.pty.handleInput(' draft')
   assert.deepEqual(keys,['manual',' draft'])
-  assert.equal(driver.state,'manual')
+  assert.equal(driver.state,'input_guard')
   tab.show()
   assert(second.visible)
   second.pty.close()

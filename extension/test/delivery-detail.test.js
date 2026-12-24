@@ -46,7 +46,7 @@ test('manual input clears the previous failure before control is returned', t =>
   t.mock.timers.tick(600)
   assert.match(driver.detail, /未发送回车/)
   driver.input('\r')
-  assert.equal(driver.detail, '')
+  assert.match(driver.detail, /输入保护/)
   driver.release()
   assert.doesNotMatch(driver.detail, /未发送回车/)
 })

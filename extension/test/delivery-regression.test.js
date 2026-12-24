@@ -26,7 +26,7 @@ test('one mixed delivery preserves individual receipts and never retries a rejec
     ['Blocked', 'failed'], ['Ready', 'working'], ['Manual', 'failed'],
   ])
   assert.ok(message.deliveries[0].reason)
-  assert.match(message.deliveries[2].reason, /手动接管/)
+  assert.match(message.deliveries[2].reason, /输入保护/)
   assert.deepEqual(log(ready.id), [message])
   assert.deepEqual(log(observer.id), [])
   assert.deepEqual(blocked.writes, [])

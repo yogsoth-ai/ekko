@@ -95,15 +95,13 @@ test('input protection rejects peer close and drops queued and incoming messages
   driver.screen('busy')
   say()
   assert.equal(room.softQueue.size(b.id),1)
-  // Exercise the room boundary independently of the CLI's input detection.
-  Object.defineProperty(driver,'state',{value:'input_guard',configurable:true})
-  driver.changed()
+  driver.input('draft')
   assert.throws(()=>room.dispatch(a.id,{type:'close',id:b.id}),/输入保护/)
   say()
   assert.deepEqual(room.state().messages.map(m=>m.deliveries[0].reason),['输入保护','输入保护'])
-  delete driver.state
+  driver.release()
   driver.screen('idle')
-  assert.deepEqual(writes,[])
+  assert.deepEqual(writes,['draft'])
 })
 
 test('targeting, user-only reporting, broadcast, stale identity rejection, and no automatic retry',t=>{
