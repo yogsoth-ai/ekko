@@ -46,13 +46,20 @@ function interrupt() {
   return '\x1b'
 }
 
+// Quoted terminal output can contain its own ❯ rows. Only a prompt
+// immediately below Claude's divider starts the active input.
+function claudeStart(lines) {
+  return lines.findLastIndex((line,i)=>/^\s*❯/.test(line) && /^\s*[─━]{3,}/.test(lines[i-1] || ''))
+}
+
 function composer(cli, text) {
   const lines = text.trimEnd().split(/\r?\n/)
   const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*[▀─]{3,}/
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
-  const start = lines.slice(0,end).findLastIndex((line,i)=>cli==='claude' ? /^\s*❯/.test(line) : geminiPrompt(lines,i,end))
+  const rows = lines.slice(0,end)
+  const start = cli==='claude' ? claudeStart(rows) : rows.findLastIndex((line,i)=>geminiPrompt(lines,i,end))
   if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
   if (cli==='gemini' && end===start+1 && prompts.gemini.test(lines[start])) return ''
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
@@ -174,7 +181,7 @@ class Driver {
         // a prompt above the composer. The footer is checked by composer().
         if (this.cli==='claude') {
           const lines = text.trimEnd().split(/\r?\n/)
-          const start = lines.findLastIndex(line=>/^\s*❯/.test(line))
+          const start = claudeStart(lines)
           // A wrapped paste can occupy the entire tail used by classify().
           if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
             return this.cancel('输入框需要确认')
