@@ -113,13 +113,22 @@ class History {
 
   page(viewerId = owner.id, before = Number.MAX_SAFE_INTEGER, limit = 60) {
     if (viewerId === owner.id) this.indexLegacy()
+    return this.#read(viewerId, 'id < ?', before, limit)
+  }
+
+  byIds(viewerId, ids) {
+    if (!ids.length) return []
+    return this.#read(viewerId, 'id IN (SELECT value FROM json_each(?))', JSON.stringify(ids), ids.length)
+  }
+
+  #read(viewerId, filter, value, limit) {
     const rows = this.db.prepare(`
       SELECT id, stamp, author, icon, body, legacy FROM channel_messages
-      WHERE id < ? AND (? = 'human' OR sender = ? OR EXISTS (
+      WHERE ${filter} AND (? = 'human' OR sender = ? OR EXISTS (
         SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
       ))
       ORDER BY id DESC LIMIT ?
-    `).all(before, viewerId, viewerId, viewerId, limit).reverse()
+    `).all(value, viewerId, viewerId, viewerId, limit).reverse()
     const deliveries = this.db.prepare(`
       SELECT name, status, reason FROM channel_deliveries WHERE message=? ORDER BY rowid
     `)
