@@ -29,7 +29,7 @@ function harness(){
   const api={window:{}}
   room.history=new EventEmitter()
   const bridge=attachPanel(api,panel,room)
-  return {send:async m=>bridge.handle(m),refresh:bridge.refresh,panel,sent,room,a:sessions[0].peer.session,b:sessions[1].peer.session}
+  return {send:async m=>bridge.handle(m),refresh:bridge.refresh,bridge,panel,sent,room,a:sessions[0].peer.session,b:sessions[1].peer.session}
 }
 test('embedded terminal follows one id, drops delayed keys and never stores output as chat',async()=>{
   const {send,panel,sent,a,b}=harness()
@@ -140,4 +140,32 @@ test('the owner receives history and data errors',async()=>{
   assert.equal(sent.at(-1).message,'bad operation')
   await send({type:'drop',paths:['file:///D:/%E4%B8%AD%20x'],destination:'draft'})
   assert.equal(sent.at(-1).text,'"D:\\中 x"')
+})
+
+test('palette stays local',()=>{
+  const one=harness()
+  const two=harness()
+  assert.equal(one.bridge.setPalette('accent'),true)
+  assert.deepEqual(one.sent,[{type:'palette',key:'accent',revision:1}])
+  assert.deepEqual(two.sent,[])
+  assert.equal(one.bridge.setPalette('https://evil.example/a.css'),false)
+  assert.equal(one.bridge.setPalette('file:///C:/a.css'),false)
+  assert.equal(one.bridge.setPalette('custom'),false)
+  assert.equal(one.bridge.setPalette(''),false)
+  assert.deepEqual(one.sent,[{type:'palette',key:'accent',revision:1}])
+  assert.equal(one.bridge.setPalette('rollback'),true)
+  assert.equal(one.bridge.setPalette('base'),true)
+  assert.deepEqual(one.sent,[
+    {type:'palette',key:'accent',revision:1},
+    {type:'palette',key:'rollback',revision:2},
+    {type:'palette',key:'base',revision:3}
+  ])
+  assert.equal(two.bridge.setPalette('base'),true)
+  assert.deepEqual(two.sent,[{type:'palette',key:'base',revision:1}])
+  one.panel.emit('dispose')
+  assert.equal(one.bridge.setPalette('accent'),false)
+  assert.equal(one.sent.length,3)
+  two.room.closed=true
+  assert.equal(two.bridge.setPalette('accent'),false)
+  assert.equal(two.sent.length,1)
 })

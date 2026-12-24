@@ -16,7 +16,8 @@ function render(webview, extensionUri) {
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Ekko · 项目频道</title>
   <link rel="stylesheet" href="${asset('node_modules/@vscode/codicons/dist/codicon.css')}">
-  <link rel="stylesheet" href="${asset('media/chat.css')}">
+  <link id="ekko-base-style" rel="stylesheet" href="${asset('media/chat.css')}" data-palette="base">
+  <link id="ekko-palette-accent" rel="stylesheet" href="${asset('media/accent.css')}" media="not all" disabled data-palette="accent">
   <link rel="stylesheet" href="${asset('node_modules/@xterm/xterm/css/xterm.css')}">
   <link rel="stylesheet" href="${asset('media/native.css')}">
 </head>

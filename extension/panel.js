@@ -1,9 +1,10 @@
 'use strict'
 
 const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
+const palettes=new Set(['base','accent','rollback'])
 
 function attachPanel(api,panel,room) {
-  let current, disposed=false
+  let current, disposed=false, paletteRevision=0
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   let loaded=new Set()
   const changed=new Set(), pending=new Set()
@@ -48,6 +49,11 @@ function attachPanel(api,panel,room) {
       changed.clear()
     }
     return postPage(state,updates)
+  }
+  function setPalette(key) {
+    if(disposed || room.closed || !palettes.has(key)) return false
+    send({type:'palette',key,revision:++paletteRevision})
+    return true
   }
   function detach() {
     if(!current) return
@@ -119,6 +125,6 @@ function attachPanel(api,panel,room) {
     room.history.off('receipt',receipt)
     detach()
   })
-  return {handle,refresh}
+  return {handle,refresh,setPalette}
 }
 module.exports={attachPanel}

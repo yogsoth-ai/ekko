@@ -38,3 +38,25 @@ test('the Webview allows only local styles, fonts and its own fresh script nonce
   assert.ok(html.includes('id="shortcutToggle"'))
   assert.ok(!html.includes('<datalist'))
 })
+
+test('render declares the bundled accent palette disabled by default', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const extension = { path: '/demo folder/ekko', with(changes) { return { ...this, ...changes } } }
+  const webview = {
+    cspSource: 'https://vscode-resource.test',
+    asWebviewUri: uri => new URL(uri.path, 'https://vscode-resource.test'),
+  }
+  const html = render(webview, extension)
+  assert.match(html, /<link[^>]+id="ekko-base-style"[^>]+data-palette="base"[^>]*>/i)
+  const accentTag = html.match(/<link[^>]+data-palette="accent"[^>]*>/i)?.[0]
+  assert.ok(accentTag, 'expected bundled accent stylesheet link')
+  assert.ok(accentTag.includes('href="https://vscode-resource.test/demo%20folder/ekko/media/accent.css"'))
+  assert.ok(accentTag.includes('media="not all"'))
+  assert.match(accentTag, /\bdisabled\b/)
+  const accentCss = fs.readFileSync(path.join(__dirname, '..', 'media', 'accent.css'), 'utf8')
+  assert.match(accentCss, /--ekko-palette\s*:\s*accent\s*;/)
+  assert.doesNotMatch(accentCss, /\b(width|height|padding|margin|font|display|visibility|opacity|pointer-events|position)\b/i)
+  const baseCss = fs.readFileSync(path.join(__dirname, '..', 'media', 'chat.css'), 'utf8')
+  assert.match(baseCss, /--ekko-palette\s*:\s*base\s*;/)
+})

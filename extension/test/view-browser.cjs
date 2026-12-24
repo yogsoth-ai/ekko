@@ -465,3 +465,393 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
   })
   assert.deepEqual(await run('errors'), [])
 })
+
+const http = require("node:http")
+const { statSync, createReadStream } = require("node:fs")
+const { extname } = require("node:path")
+
+const PALETTE_EXT_DIR = resolve(__dirname, "..")
+const PALETTE_MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".ttf": "font/ttf",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".svg": "image/svg+xml",
+}
+
+function createPaletteServer() {
+  const routes = new Map()
+  let baseUrl = ""
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, baseUrl)
+    if (url.pathname === "/") {
+      const extension = { path: "/", with(changes) { return { ...this, ...changes } } }
+      const webview = { cspSource: baseUrl, asWebviewUri: uri => new URL(uri.path, baseUrl).toString() }
+      let html = render(webview, extension)
+      const nonce = html.match(/script-src 'nonce-([^']+)'/)[1]
+      const shim = `<script nonce="${nonce}">
+        (() => {
+          const posted = [];
+          let saved = null;
+          window.__ekkoHost = {
+            posted,
+            state: () => saved,
+            send(msg) { window.dispatchEvent(new MessageEvent("message", { data: msg })); },
+          };
+          window.acquireVsCodeApi = () => ({
+            postMessage(msg) { posted.push(msg); },
+            getState() { return saved; },
+            setState(next) { saved = next; },
+          });
+        })();
+      </script>`
+      html = html.replace("<script nonce=\"", shim + "\n  <script nonce=\"")
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" })
+      res.end(html)
+      return
+    }
+    if (url.pathname === "/media/accent.css") {
+      const rev = url.searchParams.get("rev") || ""
+      const handler = routes.get(rev)
+      if (handler) {
+        routes.delete(rev)
+        handler(req, res)
+        return
+      }
+    }
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "")
+    const full = resolve(PALETTE_EXT_DIR, rel)
+    if (!full.startsWith(PALETTE_EXT_DIR) || !existsSync(full) || statSync(full).isDirectory()) {
+      res.writeHead(404)
+      res.end("Not Found")
+      return
+    }
+    const ext = extname(full).toLowerCase()
+    res.writeHead(200, { "Content-Type": PALETTE_MIME[ext] || "application/octet-stream", "Cache-Control": "no-store" })
+    createReadStream(full).pipe(res)
+  })
+  return {
+    routes,
+    async start() {
+      await new Promise(done => server.listen(0, "127.0.0.1", done))
+      baseUrl = `http://127.0.0.1:${server.address().port}`
+      return baseUrl
+    },
+    close() {
+      return new Promise(done => server.close(() => done()))
+    },
+  }
+}
+
+async function openPalettePage(t, url) {
+  const dir = mkdtempSync(join(tmpdir(), "ekko-palette-"))
+  const edge = spawn(browser, [
+    "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+    "--window-size=1280,820", "--remote-debugging-port=0", "--user-data-dir=" + join(dir, "profile"), "about:blank",
+  ], { windowsHide: true })
+  let socket
+  t.after(async () => {
+    try { socket?.close() } catch {}
+    if (edge.exitCode == null) {
+      edge.kill()
+      await once(edge, "exit").catch(() => {})
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 80 })
+  })
+  const port = await new Promise((resolvePort, rejectPort) => {
+    edge.stderr.on("data", data => {
+      const match = String(data).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)
+      if (match) resolvePort(match[1])
+    })
+    edge.once("error", rejectPort)
+    edge.once("exit", () => rejectPort(Error("Browser exited during startup")))
+  })
+  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json()
+  socket = new WebSocket(targets.find(target => target.type === "page").webSocketDebuggerUrl)
+  await once(socket, "open")
+  let seq = 0
+  function call(method, params = {}) {
+    return new Promise((done, fail) => {
+      const ticket = ++seq
+      function receive(event) {
+        const message = JSON.parse(event.data)
+        if (message.id !== ticket) return
+        socket.removeEventListener("message", receive)
+        if (message.error) fail(Error(message.error.message))
+        else done(message.result)
+      }
+      socket.addEventListener("message", receive)
+      socket.send(JSON.stringify({ id: ticket, method, params }))
+    })
+  }
+  async function run(expression) {
+    const result = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception.description)
+    return result.result.value
+  }
+  await call("Page.enable")
+  const loaded = new Promise(done => socket.addEventListener("message", event => {
+    if (JSON.parse(event.data).method === "Page.loadEventFired") done()
+  }))
+  await call("Page.navigate", { url })
+  await loaded
+  return { run, call }
+}
+
+const pause = ms => new Promise(done => setTimeout(done, ms))
+async function waitUntil(check, timeoutMs = 6000) {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    if (await check()) return
+    await pause(30)
+  }
+  throw new Error("Condition timed out")
+}
+
+function paletteSampleState(extraMessages = []) {
+  const base = Array.from({ length: 18 }, (_, i) => ({
+    id: i + 1,
+    stamp: "2026/12/24 16:00:" + String(i).padStart(2, "0"),
+    author: i % 2 ? "Reed" : "Pthahnix",
+    icon: i % 2 ? "terminal" : "",
+    body: "历史消息 #" + (i + 1) + " — 用于撑开频道滚动条并验证滚动位置保持。",
+    deliveries: [{ name: "Reed", status: "working", reason: "" }],
+  }))
+  return {
+    type: "state",
+    project: "ekko",
+    user: "Pthahnix",
+    icons: ["terminal", "code", "beaker"],
+    agents: [{
+      id: "reed-1", name: "Reed", icon: "terminal", cli: "codex",
+      model: "default", effort: "high", fullAccess: true, state: "idle", detail: "",
+    }],
+    messages: [...base, ...extraMessages],
+  }
+}
+
+test("latest palette wins", { skip: !existsSync(browser), timeout: 30000 }, async t => {
+  const srv = createPaletteServer()
+  const baseUrl = await srv.start()
+  t.after(() => srv.close())
+  const { run } = await openPalettePage(t, baseUrl + "/")
+  const accentCss = require("node:fs").readFileSync(join(PALETTE_EXT_DIR, "media", "accent.css"), "utf8")
+  await run("window.__ekkoHost.send(" + JSON.stringify(paletteSampleState()) + ")")
+
+  const initial = await run(`({
+    activeKey: window.ekkoPalette.state().activeKey,
+    marker: getComputedStyle(document.documentElement).getPropertyValue("--ekko-palette").trim(),
+    brandColor: getComputedStyle(document.querySelector(".brand")).color,
+    draftRect: (() => { const r = document.getElementById("draft").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+    termRect: (() => { const r = document.getElementById("terminal").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+  })`)
+  assert.equal(initial.activeKey, "base")
+  assert.equal(initial.marker, "base")
+
+  // Race: B (rev 1) delayed -> C (rev 2) fails -> B arrives late -> activeKey remains base
+  let releaseB
+  const bArrived = new Promise(done => {
+    srv.routes.set("1", (_req, res) => {
+      done()
+      releaseB = () => {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+        res.end(accentCss)
+      }
+    })
+  })
+  const cServed = new Promise(done => {
+    srv.routes.set("2", (_req, res) => {
+      res.writeHead(500, { "Content-Type": "text/plain", "Cache-Control": "no-store" })
+      res.end("boom")
+      done()
+    })
+  })
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 1 })")
+  await bArrived
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 2 })")
+  await cServed
+  await pause(80)
+  releaseB()
+  await pause(120)
+  assert.equal(await run("window.ekkoPalette.state().activeKey"), "base")
+  assert.equal(await run("getComputedStyle(document.querySelector('.brand')).color"), initial.brandColor)
+
+  // 3000ms load timeout
+  let releaseTimeout
+  const timeoutArrived = new Promise(done => {
+    srv.routes.set("3", (_req, res) => {
+      done()
+      releaseTimeout = () => {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+        res.end(accentCss)
+      }
+    })
+  })
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 3 })")
+  await timeoutArrived
+  await pause(3250)
+  assert.equal(await run("window.ekkoPalette.state().activeKey"), "base")
+  releaseTimeout()
+  await pause(120)
+  assert.equal(await run("window.ekkoPalette.state().activeKey"), "base")
+
+  // Marker mismatch
+  srv.routes.set("4", (_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+    res.end(":root { --ekko-palette: mismatch; --mint: #ff00ff; } .brand { color: #ff00ff; }")
+  })
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 4 })")
+  await pause(150)
+  assert.equal(await run("window.ekkoPalette.state().activeKey"), "base")
+  assert.equal(await run("getComputedStyle(document.querySelector('.brand')).color"), initial.brandColor)
+
+  // Dimension anomaly
+  srv.routes.set("5", (_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+    res.end(":root { --ekko-palette: accent; --mint: #f0a868; } #draft { min-height: 160px !important; }")
+  })
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 5 })")
+  await pause(150)
+  const afterAnomaly = await run(`({
+    activeKey: window.ekkoPalette.state().activeKey,
+    draftRect: (() => { const r = document.getElementById("draft").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+  })`)
+  assert.equal(afterAnomaly.activeKey, "base")
+  assert.ok(Math.abs(afterAnomaly.draftRect.h - initial.draftRect.h) <= 1)
+
+  // Real accent load + explicit rollback
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 6 })")
+  await waitUntil(async () => (await run("window.ekkoPalette.state().activeKey")) === "accent")
+  const afterAccent = await run(`({
+    activeKey: window.ekkoPalette.state().activeKey,
+    marker: getComputedStyle(document.documentElement).getPropertyValue("--ekko-palette").trim(),
+    brandColor: getComputedStyle(document.querySelector(".brand")).color,
+    draftRect: (() => { const r = document.getElementById("draft").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+    termRect: (() => { const r = document.getElementById("terminal").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+  })`)
+  assert.equal(afterAccent.activeKey, "accent")
+  assert.equal(afterAccent.marker, "accent")
+  assert.notEqual(afterAccent.brandColor, initial.brandColor)
+  assert.ok(Math.abs(afterAccent.draftRect.w - initial.draftRect.w) <= 1)
+  assert.ok(Math.abs(afterAccent.draftRect.h - initial.draftRect.h) <= 1)
+  assert.ok(Math.abs(afterAccent.termRect.w - initial.termRect.w) <= 1)
+  assert.ok(Math.abs(afterAccent.termRect.h - initial.termRect.h) <= 1)
+
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'rollback', revision: 7 })")
+  await waitUntil(async () => (await run("window.ekkoPalette.state().activeKey")) === "base")
+  assert.equal(await run("getComputedStyle(document.querySelector('.brand')).color"), initial.brandColor)
+
+  // Post-dispose late callback cannot activate
+  let releaseAfterDispose
+  const disposeReq = new Promise(done => {
+    srv.routes.set("8", (_req, res) => {
+      done()
+      releaseAfterDispose = () => {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+        res.end(accentCss)
+      }
+    })
+  })
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 8 })")
+  await disposeReq
+  await run("window.ekkoPalette.dispose()")
+  releaseAfterDispose()
+  await pause(120)
+  assert.equal(await run("window.ekkoPalette.state().activeKey"), "base")
+  assert.equal(await run("window.__ekkoHost.posted.filter(m => m.type === 'say').length"), 0)
+})
+
+test("preserve composed text", { skip: !existsSync(browser), timeout: 25000 }, async t => {
+  const srv = createPaletteServer()
+  const baseUrl = await srv.start()
+  t.after(() => srv.close())
+  const { run } = await openPalettePage(t, baseUrl + "/")
+  await run("window.__ekkoHost.send(" + JSON.stringify(paletteSampleState()) + ")")
+
+  const accentCss = require("node:fs").readFileSync(join(PALETTE_EXT_DIR, "media", "accent.css"), "utf8")
+  const rev1Served = new Promise(done => {
+    srv.routes.set("1", (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" })
+      res.end(accentCss)
+      done()
+    })
+  })
+  const keys = []
+  keys.push(await run(`(() => {
+    const draft = document.getElementById("draft")
+    window.__draftRef = draft
+    draft.focus()
+    draft.dispatchEvent(new CompositionEvent("compositionstart", { data: "ni" }))
+    return window.ekkoPalette.state().activeKey
+  })()`))
+
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 1 })")
+  await rev1Served
+  await pause(120)
+  keys.push(await run("window.ekkoPalette.state().activeKey"))
+
+  await run(`document.getElementById("draft").dispatchEvent(new CompositionEvent("compositionend", { data: "你好" }))`)
+  await waitUntil(async () => (await run("window.ekkoPalette.state().activeKey")) === "accent")
+  keys.push(await run("window.ekkoPalette.state().activeKey"))
+
+  assert.deepEqual(keys, ["base", "base", "accent"])
+  assert.equal(await run("window.__ekkoHost.posted.filter(m => m.type === 'say').length"), 0)
+
+  const draftBeta = "乙 \"D:\\demo\\notes.txt\" 保持草稿"
+  await run(`(() => {
+    const draft = document.getElementById("draft")
+    const feed = document.getElementById("feed")
+    draft.value = "甲-第一条消息"
+    draft.dispatchEvent(new Event("input"))
+    document.getElementById("go").click()
+    draft.value = ${JSON.stringify(draftBeta)}
+    draft.dispatchEvent(new Event("input"))
+    draft.focus()
+    draft.setSelectionRange(2, 16, "backward")
+    feed.scrollTop = 48
+  })()`)
+
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'base', revision: 2 })")
+  await waitUntil(async () => (await run("window.ekkoPalette.state().activeKey")) === "base")
+  await run("window.__ekkoHost.send({ type: 'palette', key: 'accent', revision: 3 })")
+  await waitUntil(async () => (await run("window.ekkoPalette.state().activeKey")) === "accent")
+
+  const confirmed = paletteSampleState([{
+    id: 19,
+    stamp: "2026/12/24 16:05:00",
+    author: "Pthahnix",
+    icon: "",
+    body: "甲-第一条消息",
+    deliveries: [{ name: "Reed", status: "working", reason: "" }],
+  }])
+  await run("window.__ekkoHost.send(" + JSON.stringify(confirmed) + ")")
+  await pause(80)
+
+  const check = await run(`(() => {
+    const draft = document.getElementById("draft")
+    const feed = document.getElementById("feed")
+    return {
+      sameNode: draft === window.__draftRef,
+      focused: document.activeElement === draft,
+      value: draft.value,
+      start: draft.selectionStart,
+      end: draft.selectionEnd,
+      direction: draft.selectionDirection,
+      scrollTop: feed.scrollTop,
+      sayCount: window.__ekkoHost.posted.filter(m => m.type === "say").length,
+      activeKey: window.ekkoPalette.state().activeKey,
+    }
+  })()`)
+
+  assert.equal(check.sameNode, true)
+  assert.equal(check.focused, true)
+  assert.equal(check.value, draftBeta)
+  assert.equal(check.start, 2)
+  assert.equal(check.end, 16)
+  assert.equal(check.direction, "backward")
+  assert.ok(Math.abs(check.scrollTop - 48) <= 2, "expected scrollTop preserved, got " + check.scrollTop)
+  assert.equal(check.sayCount, 1)
+  assert.equal(check.activeKey, "accent")
+})
