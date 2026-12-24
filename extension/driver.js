@@ -107,6 +107,8 @@ class Driver {
   input(data) {
     if (!data || this.ended) return
     this.manual = true
+    // A quick release must not paste or interrupt using the pre-input screen.
+    this.frame = 'blocked'
     if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
     const pending = this.clear()
     this.write(data)

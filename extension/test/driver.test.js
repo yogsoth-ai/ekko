@@ -68,6 +68,27 @@ test('the Claude bypass warning requires manual input and only preserves an unto
   }
 })
 
+test('returning control cannot reuse the frame before the last human key', () => {
+  for (const cli of Object.keys(idle)) {
+    for (const frame of ['idle','busy']) {
+      const {d,writes,events,deliver}=mock(cli)
+      d.screen(frame)
+      d.input('x')
+      d.screen(frame)
+      d.input('y')
+      d.release()
+      deliver()
+      assert.deepEqual(writes,['x','y'],cli+' '+frame)
+      assert.deepEqual(events.map(e=>e[0]),['failed'])
+      d.screen('idle')
+      assert.deepEqual(writes,['x','y'])
+      deliver()
+      assert.equal(writes.length,3)
+      d.end()
+    }
+  }
+})
+
 test('the first human key cancels every remaining automatic write, even after release', () => {
   const {d,writes,events,deliver}=mock()
   d.screen('busy')
@@ -342,6 +363,7 @@ test('the first Claude interrupt recognises only an untouched startup task',()=>
     if (draft===null) {
       driver.input('x')
       driver.release()
+      driver.screen('busy')
     }
     driver.deliver('Vega','stop',()=>{})
     driver.screen('blocked','──────\n❯ '+(draft??initialTask)+'\n──────\n  ⏵⏵ auto mode on')
