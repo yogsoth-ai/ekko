@@ -299,6 +299,161 @@ class Claims {
     }
   }
 
+  reconcile(actor, idOrTaskKey, observation = {}) {
+    if (!actor?.id || !actor?.name) throw Error('invalid reconcile actor')
+    const jobState = observation.jobState
+    const validStates = ['unknown', 'running', 'succeeded', 'dead', 'failed', 'never_started']
+    if (!validStates.includes(jobState)) throw Error('invalid jobState: ' + jobState)
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = this.get(idOrTaskKey)
+      if (!existing) throw Error('unknown claim')
+      if (existing.state !== 'inspecting') throw Error('claim must be inspecting before reconcile: ' + existing.state)
+      if (actor.id !== 'human' && existing.inspectorId !== actor.id) {
+        throw Error('only active inspector ' + existing.inspectorName + ' may reconcile')
+      }
+      if (observation.attemptId && observation.attemptId !== existing.attemptId) {
+        throw Error('stale attemptId: expected ' + existing.attemptId)
+      }
+      if (observation.epoch !== undefined && observation.epoch !== existing.epoch) {
+        throw Error('stale epoch: expected ' + existing.epoch)
+      }
+
+      if (jobState === 'succeeded') {
+        if (!observation.outputCommitted) throw Error('succeeded job requires outputCommitted evidence')
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET state = 'done', output_committed = 1,
+              inspector_id = '', inspector_name = '',
+              reason = 'reconciled_succeeded', summary = ?,
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE id = ? AND epoch = ?
+        `).run(String(observation.summary || 'verified_complete'), existing.claimId, existing.epoch)
+        const claim = this.get(existing.claimId)
+        this.db.exec('COMMIT')
+        return { decision: 'completed', claim }
+      }
+
+      if (jobState === 'running' || jobState === 'unknown') {
+        if (!existing.idempotent || jobState === 'running') {
+          this.db.prepare(`
+            UPDATE channel_claims
+            SET state = 'suspect', inspector_id = '', inspector_name = '',
+                reason = ?,
+                updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+            WHERE id = ? AND epoch = ?
+          `).run('hold:' + jobState, existing.claimId, existing.epoch)
+          const claim = this.get(existing.claimId)
+          this.db.exec('COMMIT')
+          return { decision: 'hold', claim }
+        }
+      }
+
+      if (jobState === 'failed' && observation.partialOutput && !observation.cleaned) {
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET state = 'suspect', inspector_id = '', inspector_name = '',
+              reason = 'hold:partial_output_uncleaned',
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE id = ? AND epoch = ?
+        `).run(existing.claimId, existing.epoch)
+        const claim = this.get(existing.claimId)
+        this.db.exec('COMMIT')
+        return { decision: 'hold', claim }
+      }
+
+      if (!existing.idempotent && !observation.sessionExited) {
+        throw Error('missing sessionExited evidence for non-idempotent takeover')
+      }
+      if (observation.outputCommitted) {
+        throw Error('cannot reopen or take over when outputCommitted is true')
+      }
+
+      const nextVersion = existing.version + 1
+      const nextEpoch = existing.epoch + 1
+      if (observation.takeover) {
+        const attemptId = randomBytes(12).toString('hex')
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET version = ?, epoch = ?, attempt_id = ?,
+              owner_id = ?, owner_name = ?, state = 'active',
+              inspector_id = '', inspector_name = '',
+              pid = ?, job_id = ?, out_path = ?,
+              output_committed = 0, reason = ?,
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE id = ? AND version = ? AND epoch = ?
+        `).run(
+          nextVersion, nextEpoch, attemptId,
+          actor.id, actor.name,
+          observation.pid ?? null,
+          observation.jobId ? String(observation.jobId) : '',
+          observation.outPath ? String(observation.outPath) : existing.outPath,
+          'reconciled_takeover:' + jobState,
+          existing.claimId, existing.version, existing.epoch
+        )
+        const claim = this.get(existing.claimId)
+        this.db.exec('COMMIT')
+        return { decision: 'taken_over', claim }
+      }
+
+      this.db.prepare(`
+        UPDATE channel_claims
+        SET version = ?, epoch = ?, state = 'open',
+            inspector_id = '', inspector_name = '',
+            pid = NULL, job_id = '',
+            reason = ?,
+            updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+        WHERE id = ? AND version = ? AND epoch = ?
+      `).run(nextVersion, nextEpoch, 'reconciled_reopen:' + jobState, existing.claimId, existing.version, existing.epoch)
+      const claim = this.get(existing.claimId)
+      this.db.exec('COMMIT')
+      return { decision: 'reopened', claim }
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  complete(actor, idOrTaskKey, options = {}) {
+    if (!actor?.id) throw Error('invalid complete actor')
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = this.get(idOrTaskKey)
+      if (!existing) throw Error('unknown claim')
+      if (existing.state !== 'active') throw Error('claim is not active: ' + existing.state)
+      if (existing.ownerId !== actor.id) throw Error('stale owner: owned by ' + existing.ownerName)
+      if (options.epoch !== undefined && options.epoch !== existing.epoch) {
+        throw Error('stale epoch: expected ' + existing.epoch)
+      }
+      if (options.attemptId !== undefined && options.attemptId !== existing.attemptId) {
+        throw Error('stale attemptId: expected ' + existing.attemptId)
+      }
+      this.db.prepare(`
+        UPDATE channel_claims
+        SET state = 'done',
+            output_committed = ?,
+            msg_id = COALESCE(?, msg_id),
+            summary = ?,
+            reason = 'completed',
+            updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+        WHERE id = ? AND epoch = ?
+      `).run(
+        options.outputCommitted === false ? 0 : 1,
+        options.msgId ?? null,
+        String(options.summary || ''),
+        existing.claimId,
+        existing.epoch
+      )
+      const claim = this.get(existing.claimId)
+      this.db.exec('COMMIT')
+      return claim
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   close() {
     if (this.ownsDb) this.db.close()
   }

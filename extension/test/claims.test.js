@@ -121,3 +121,70 @@ test('owner offline moves claim to suspect and only one peer acquires inspect lo
   assert.equal(recovered.state, 'inspecting')
   assert.equal(recovered.inspectorId, lyra.id)
 })
+
+test('reconcile holds on unknown, running, or uncleaned partial failure and closes on verified success', t => {
+  const { claims } = openProject(t)
+  const initial = claims.claim(vale, 'export-lost-id', { outPath: 'out/a.json', idempotent: false })
+  claims.markOwnerOffline(vale.id, 'disconnect')
+
+  // Step 1: unknown -> hold (still cannot be re-claimed)
+  claims.acquireInspect(reed, initial.claimId)
+  const r1 = claims.reconcile(reed, initial.claimId, { jobState: 'unknown', sessionExited: true, outputCommitted: false })
+  assert.equal(r1.decision, 'hold')
+  assert.equal(r1.claim.state, 'suspect')
+  assert.throws(() => claims.claim(reed, 'export-lost-id', { expectedVersion: r1.claim.version }), /already claimed/)
+
+  // Step 2: running -> hold
+  claims.acquireInspect(reed, initial.claimId)
+  const r2 = claims.reconcile(reed, initial.claimId, { jobState: 'running', sessionExited: true, outputCommitted: false })
+  assert.equal(r2.decision, 'hold')
+  assert.equal(r2.claim.state, 'suspect')
+
+  // Step 3: failed with uncleaned partial output -> hold
+  claims.acquireInspect(reed, initial.claimId)
+  const r3 = claims.reconcile(reed, initial.claimId, {
+    jobState: 'failed', sessionExited: true, outputCommitted: false, partialOutput: true, cleaned: false,
+  })
+  assert.equal(r3.decision, 'hold')
+  assert.equal(r3.claim.state, 'suspect')
+
+  // Step 4: succeeded with committed output -> done
+  claims.acquireInspect(reed, initial.claimId)
+  const r4 = claims.reconcile(reed, initial.claimId, {
+    jobState: 'succeeded', sessionExited: true, outputCommitted: true, summary: 'export verified',
+  })
+  assert.equal(r4.decision, 'completed')
+  assert.equal(r4.claim.state, 'done')
+  assert.equal(r4.claim.outputCommitted, true)
+})
+
+test('reconcile requires three-factor evidence for takeover and fences stale epoch completions', t => {
+  const { claims } = openProject(t)
+  const initial = claims.claim(vale, 'export-takeover', { pid: 5001, outPath: 'out/b.json', idempotent: false })
+  claims.markOwnerOffline(vale.id, 'pty_exit')
+  claims.acquireInspect(reed, initial.claimId)
+
+  // Missing sessionExited evidence for non-idempotent task must fail
+  assert.throws(() => claims.reconcile(reed, initial.claimId, {
+    jobState: 'dead', sessionExited: false, outputCommitted: false, takeover: true,
+  }), /sessionExited/)
+
+  // Valid three-factor evidence grants epoch=2 takeover
+  const taken = claims.reconcile(reed, initial.claimId, {
+    jobState: 'dead', sessionExited: true, outputCommitted: false, takeover: true, pid: 6002,
+  })
+  assert.equal(taken.decision, 'taken_over')
+  assert.equal(taken.claim.ownerId, reed.id)
+  assert.equal(taken.claim.version, 2)
+  assert.equal(taken.claim.epoch, 2)
+  assert.notEqual(taken.claim.attemptId, initial.attemptId)
+
+  // Late zombie completion from Vale with epoch=1 must be rejected
+  assert.throws(() => claims.complete(vale, initial.claimId, { epoch: 1, summary: 'late' }), /stale/)
+  assert.throws(() => claims.complete(reed, initial.claimId, { epoch: 1, summary: 'wrong epoch' }), /stale epoch/)
+
+  // New owner with current epoch=2 completes cleanly
+  const done = claims.complete(reed, initial.claimId, { epoch: 2, attemptId: taken.claim.attemptId, summary: 'done' })
+  assert.equal(done.state, 'done')
+  assert.equal(done.summary, 'done')
+})
