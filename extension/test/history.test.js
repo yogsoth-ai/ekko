@@ -225,3 +225,114 @@ test('Go v1 messages interleave with new posts for the user only, including afte
   }
   assert.deepEqual(open(t, root).page().map(m => m.body), ['@Reader old', '@Reed private', 'later'])
 })
+
+test('public posts are readable by peers while legacy and targeted DMs stay isolated', t => {
+  const root = project()
+  // Seed a pre-migration v2 table without visibility columns to verify zero retroactive leak
+  const legacyDb = new DatabaseSync(join(root, 'channel', 'ekko.db'))
+  try {
+    legacyDb.exec(`
+      PRAGMA application_id = 0x454b4b4f;
+      PRAGMA user_version = 1;
+      CREATE TABLE agents (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        seen INTEGER NOT NULL DEFAULT 0, batch TEXT NOT NULL DEFAULT '', snapshot INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE messages (
+        id INTEGER PRIMARY KEY, author TEXT NOT NULL, stamp TEXT NOT NULL, body TEXT NOT NULL,
+        receipt TEXT NOT NULL UNIQUE, digest TEXT NOT NULL
+      );
+      CREATE TABLE mentions (target TEXT, msg INTEGER, PRIMARY KEY(target, msg));
+      CREATE TABLE channel_messages (
+        id INTEGER PRIMARY KEY, legacy INTEGER UNIQUE,
+        stamp TEXT NOT NULL DEFAULT '2026/12/23 21:10:40',
+        sender TEXT, author TEXT, icon TEXT, body TEXT
+      );
+      CREATE TABLE channel_deliveries (
+        message INTEGER NOT NULL, target TEXT NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
+        status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', PRIMARY KEY (message, target)
+      );
+      INSERT INTO channel_messages(id, sender, author, icon, body) VALUES (1, 'a', 'Vega', 'star-full', '@Pthahnix private legacy');
+      INSERT INTO channel_deliveries(message, target, name, icon, status) VALUES (1, 'human', 'Pthahnix', '', 'delivered');
+    `)
+  } finally {
+    legacyDb.close()
+  }
+
+  const history = open(t, root)
+  const dmId = history.append(vega, '@Reed secret handoff', [reed])
+  const pubId = history.append(owner, 'public architecture note', [], { visibility: 'public', topic: 'arch', kind: 'notice' })
+  const newcomer = { id: 'newcomer-1', name: 'Newcomer', icon: 'code' }
+
+  // Third party lin and newcomer must NEVER see legacy #1 or targeted dmId, but DO see pubId
+  assert.deepEqual(history.page(lin.id).map(m => m.id), [pubId])
+  assert.deepEqual(history.page(newcomer.id).map(m => m.id), [pubId])
+  assert.equal(history.page(newcomer.id)[0].visibility, 'public')
+  assert.equal(history.page(newcomer.id)[0].topic, 'arch')
+  assert.equal(history.page(newcomer.id)[0].kind, 'notice')
+  assert.deepEqual(history.page(newcomer.id)[0].deliveries, [])
+  // Human sees all three; Reed sees dmId and pubId
+  assert.deepEqual(history.page(owner.id).map(m => m.id), [1, dmId, pubId])
+  assert.deepEqual(history.page(reed.id).map(m => m.id), [dmId, pubId])
+})
+
+test('requestId deduplicates retries and findReusable enforces scope and version boundaries', t => {
+  const history = open(t)
+  const firstId = history.append(owner, 'Check   schema\nversion', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  })
+  // Lost ACK retry with same requestId returns exact same ID without adding a duplicate row
+  const retryId = history.append(owner, 'Check   schema\nversion', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  })
+  assert.equal(retryId, firstId)
+  assert.equal(history.page().length, 1)
+  // Reusing requestId with altered payload must throw
+  assert.throws(() => history.append(owner, 'Different question', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  }), /requestId conflict/)
+
+  // Exact match (whitespace-normalized) within same visibility + topic + version reuses firstId
+  const reused = history.findReusable({
+    visibility: 'public',
+    topic: 'schema',
+    version: '2d4dff7',
+    body: 'Check schema version',
+    viewerId: reed.id,
+  })
+  assert.equal(reused?.id, firstId)
+
+  // Different version or different topic or different visibility scope must NOT reuse
+  assert.equal(history.findReusable({
+    visibility: 'public', topic: 'schema', version: 'next-commit', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+  assert.equal(history.findReusable({
+    visibility: 'public', topic: 'other', version: '2d4dff7', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'schema', version: '2d4dff7', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+
+  // Private targeted question must NEVER be reused by an unauthorized third party
+  const privId = history.append(vega, 'Secret audit query', [reed], {
+    visibility: 'targeted', topic: 'audit', kind: 'question', version: '2d4dff7',
+  })
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'audit', version: '2d4dff7', body: 'Secret audit query', viewerId: reed.id,
+  })?.id, privId)
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'audit', version: '2d4dff7', body: 'Secret audit query', viewerId: lin.id,
+  }), null)
+})

@@ -22,11 +22,110 @@ function request(payload, env=process.env) {
     })
   })
 }
+function parseSay(rest) {
+  const req={type:'say'}
+  let i=0
+  while(i<rest.length) {
+    const arg=rest[i]
+    if(arg==='--') { i++; break }
+    if(arg==='--stdin') { req.body=fs.readFileSync(0,'utf8'); return req }
+    if(arg==='--public') { req.visibility='public'; i++; continue }
+    if(['--note','--notice','--progress','--question','--lookup'].includes(arg)) {
+      req.kind=arg.slice(2); req.visibility='public'; i++; continue
+    }
+    if(arg==='--all') { req.all=true; req.kind='all'; i++; continue }
+    if(arg==='--soft') { req.soft=true; i++; continue }
+    if(arg==='--urgent') { req.urgent=true; i++; continue }
+    if(['--topic','--version','--request'].includes(arg)) {
+      if(rest[i+1]===undefined) throw Error('say missing value for '+arg)
+      req[arg==='--request'?'requestId':arg.slice(2)]=rest[i+1]
+      i+=2; continue
+    }
+    break
+  }
+  req.body=rest[i]==='--stdin'?fs.readFileSync(0,'utf8'):rest.slice(i).join(' ')
+  return req
+}
+function parseIdOrTask(value) {
+  if(!value) throw Error('Expected claim id or task key')
+  return /^\d+$/.test(value)?{claimId:Number(value)}:{taskKey:value}
+}
 async function run(args, env=process.env) {
   const [type, ...rest]=args
   if (['members','icons'].includes(type)) return request({type},env)
   if (type==='history'||type==='receipts') return request({type,before:rest.length?Number(rest[0]):undefined},env)
-  if (type==='say') return request({type,body:rest[0]==='--stdin'?fs.readFileSync(0,'utf8'):rest.join(' ')},env)
+  if (type==='say') return request(parseSay(rest),env)
+  if (type==='claims') {
+    const filter={}
+    for(let i=0;i<rest.length;i+=2) {
+      if(!['--state','--topic','--owner'].includes(rest[i])||rest[i+1]===undefined)
+        throw Error('claims [--state ...] [--topic ...] [--owner ...]')
+      filter[rest[i]==='--owner'?'ownerId':rest[i].slice(2)]=rest[i+1]
+    }
+    return request({type:'claims',filter},env)
+  }
+  if (type==='claim') {
+    const [taskKey,...opts]=rest
+    if(!taskKey) throw Error('claim TASK [--topic ...] [--expected N] [--request ID] [--pid N] [--job ID] [--out PATH] [--idempotent]')
+    const req={type:'claim',taskKey}
+    for(let i=0;i<opts.length;) {
+      const k=opts[i]
+      if(k==='--idempotent') { req.idempotent=true; i++; continue }
+      if(opts[i+1]===undefined) throw Error('claim missing value for '+k)
+      const v=opts[i+1]; i+=2
+      if(k==='--topic') req.topic=v
+      else if(k==='--scope') req.scope=v
+      else if(k==='--expected') req.expectedVersion=Number(v)
+      else if(k==='--request') req.requestId=v
+      else if(k==='--pid') req.pid=Number(v)
+      else if(k==='--job') req.jobId=v
+      else if(k==='--out') req.outPath=v
+      else throw Error('Unknown claim flag '+k)
+    }
+    return request(req,env)
+  }
+  if (type==='inspect') {
+    const [target,...opts]=rest
+    const req={type:'inspect',...parseIdOrTask(target)}
+    for(let i=0;i<opts.length;i+=2) {
+      if(opts[i]!=='--request'||opts[i+1]===undefined) throw Error('inspect CLAIM [--request ID]')
+      req.requestId=opts[i+1]
+    }
+    return request(req,env)
+  }
+  if (type==='reconcile') {
+    const [target,...opts]=rest
+    const req={type:'reconcile',...parseIdOrTask(target)}
+    for(let i=0;i<opts.length;) {
+      const k=opts[i]
+      if(k==='--session-exited') { req.sessionExited=true; i++; continue }
+      if(k==='--output-committed') { req.outputCommitted=true; i++; continue }
+      if(k==='--partial-output') { req.partialOutput=true; i++; continue }
+      if(k==='--cleaned') { req.cleaned=true; i++; continue }
+      if(k==='--takeover') { req.takeover=true; i++; continue }
+      if(opts[i+1]===undefined) throw Error('reconcile missing value for '+k)
+      const v=opts[i+1]; i+=2
+      if(k==='--job-state') req.jobState=v
+      else if(k==='--epoch') req.epoch=Number(v)
+      else if(k==='--attempt') req.attemptId=v
+      else if(k==='--pid') req.pid=Number(v)
+      else if(k==='--summary') req.summary=v
+      else throw Error('Unknown reconcile flag '+k)
+    }
+    return request(req,env)
+  }
+  if (type==='complete') {
+    const [target,...opts]=rest
+    const req={type:'completeClaim',...parseIdOrTask(target)}
+    for(let i=0;i<opts.length;i+=2) {
+      if(opts[i+1]===undefined) throw Error('complete missing value for '+opts[i])
+      if(opts[i]==='--epoch') req.epoch=Number(opts[i+1])
+      else if(opts[i]==='--attempt') req.attemptId=opts[i+1]
+      else if(opts[i]==='--summary') req.summary=opts[i+1]
+      else throw Error('Unknown complete flag '+opts[i])
+    }
+    return request(req,env)
+  }
   if (type==='new') {
     const [cli,...opts]=rest
     const req={type,cli}
@@ -49,10 +148,10 @@ async function run(args, env=process.env) {
     }
     return request(req,env)
   }
-  throw Error('Expected members, history, icons, say, new, edit or close')
+  throw Error('Expected members, history, icons, say, claims, claim, inspect, reconcile, complete, new, edit or close')
 }
 if(require.main===module) run(process.argv.slice(2)).then(result=>console.log(JSON.stringify(result))).catch(error=>{
   console.error('ekko:',error.message)
   process.exitCode=1
 })
-module.exports={run,request}
+module.exports={run,request,parseSay}

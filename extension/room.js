@@ -2,7 +2,9 @@
 
 const {randomBytes, createHash} = require('node:crypto')
 const path = require('node:path')
-const {History, recipients} = require('./history')
+const {History} = require('./history')
+const {Claims} = require('./claims')
+const {routePost, SoftQueue} = require('./routing')
 const {icons,launch} = require('./launch')
 const owner = {id:'human', name:'Pthahnix', icon:''}
 const source = sender => (sender.id===owner.id ? 'USER ' : 'PEER ') + sender.name
@@ -15,6 +17,8 @@ class Room {
     this.changed = changed
     this.agents = new Map()
     this.history = new History(root)
+    this.claims = new Claims(this.history.db)
+    this.softQueue = new SoftQueue()
   }
   authenticate(token) {
     if (typeof token !== 'string') throw Error('会话已失效')
@@ -34,7 +38,7 @@ class Room {
   }
   state() {
     return {type:'state',project:path.basename(this.root),user:owner.name,
-      agents:this.members(),icons,messages:this.history.page()}
+      agents:this.members(),icons,messages:this.history.page(),claims:this.claims.list()}
   }
   profile(id, name, icon) {
     if (typeof name!=='string' || !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,47}$/u.test(name) || name.endsWith('.'))
@@ -52,11 +56,17 @@ class Room {
     const profile = this.profile(id,req.name || cli+'-'+id.slice(0,6),req.icon || defaults[cli])
     const a = {id,cli,...profile,...options,fullAccess:true}
     this.agents.set(id,a)
+    const onChanged = ()=>{
+      if (!this.closed && a.peer?.driver) this.softQueue.sync(id, a.peer.driver)
+      this.changed()
+    }
     const remove = ()=>{
+      this.softQueue.failAll(id, '会话已退出')
+      if (!this.closed) this.claims.markOwnerOffline(id, 'session_closed')
       if(this.agents.delete(id)) this.changed()
     }
     try {
-      a.peer = this.start(a,{EKKO_SESSION:token,EKKO_ROOT:this.root},this.changed,remove)
+      a.peer = this.start(a,{EKKO_SESSION:token,EKKO_ROOT:this.root},onChanged,remove)
     } catch (error) {
       remove()
       throw error
@@ -64,12 +74,58 @@ class Room {
     this.changed()
     return this.describe(a)
   }
-  say(sender, body) {
+  say(sender, body, options = {}) {
     if (typeof body!=='string'||!body.trim()||body.length>64000||/[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/.test(body)) throw Error('消息为空、过长或含控制字符')
-    const targets = recipients(body,sender.id,this.members().filter(a=>a.state!=='closing'))
-    if (!targets.length) throw Error('当前没有其他在线成员')
-    const id = this.history.append(sender,body,targets)
-    for (const target of targets) {
+    const kind = options.kind || 'chat'
+    const topic = options.topic ? String(options.topic).trim() : ''
+    const version = options.version ? String(options.version).trim() : ''
+    const requestId = options.requestId ? String(options.requestId).trim() : ''
+    if (requestId) {
+      const prior = this.history.findByRequest(sender.id, requestId)
+      if (prior) {
+        const expectedVis = options.visibility === 'public' ? 'public' : (prior.visibility || 'targeted')
+        if (prior.body !== body || prior.topic !== topic || prior.kind !== kind || prior.version !== version ||
+            (options.visibility && prior.visibility !== expectedVis)) {
+          throw Error('requestId conflict: payload mismatch')
+        }
+        return {id:prior.id,targets:[],replayed:true,reference:prior.ref_message ?? null}
+      }
+    }
+    const reusable = (kind === 'question' || kind === 'lookup') && version
+      ? this.history.findReusable({
+          visibility: options.visibility || 'public',
+          topic,
+          version,
+          body,
+          viewerId: sender.id,
+        })
+      : null
+    const decision = routePost(
+      {
+        sender,
+        body,
+        kind,
+        topic,
+        visibility: options.visibility,
+        version,
+        urgent: Boolean(options.urgent),
+        soft: Boolean(options.soft),
+        all: Boolean(options.all),
+        reusable,
+      },
+      this.members(),
+      this.claims.list(),
+      {coordinatorId: options.coordinatorId}
+    )
+    const id = this.history.append(sender, body, decision.targets, {
+      visibility: decision.visibility,
+      topic,
+      kind,
+      requestId,
+      version,
+      refMessage: decision.reference,
+    })
+    for (const target of decision.targets) {
       if(target.id===owner.id) continue
       const notify = (status,reason)=>{
         if (this.closed) return
@@ -77,11 +133,13 @@ class Room {
         catch (error) { console.warn('Ekko receipt:',id,target.name,error.message) }
         this.changed()
       }
-      try { this.member(target.id).peer.driver.deliver(source(sender),body,notify) }
+      try {
+        this.softQueue.deliver(target.id, this.member(target.id).peer.driver, source(sender), body, notify, decision.wakeTier)
+      }
       catch (error) { notify('failed',error.message) }
     }
     this.changed()
-    return {id,targets:targets.map(t=>t.name)}
+    return {id,targets:decision.targets.map(t=>t.name),reason:decision.reason,wakeTier:decision.wakeTier,reference:decision.reference}
   }
   dispatch(actor, req) {
     if (this.closed) throw Error('项目已关闭')
@@ -99,7 +157,28 @@ class Room {
         }
         return {type:'history',messages:this.history.page(actor,req.before)}
       case 'new': return this.spawn(req,sender)
-      case 'say': return this.say(sender,req.body)
+      case 'say': return this.say(sender,req.body,req)
+      case 'claims': return {claims:this.claims.list(req.filter||{})}
+      case 'claim': {
+        const claim = this.claims.claim(sender, req.taskKey, req)
+        this.changed()
+        return {claim}
+      }
+      case 'inspect': {
+        const claim = this.claims.acquireInspect(sender, req.claimId ?? req.taskKey, req)
+        this.changed()
+        return {claim}
+      }
+      case 'reconcile': {
+        const result = this.claims.reconcile(sender, req.claimId ?? req.taskKey, req)
+        this.changed()
+        return result
+      }
+      case 'completeClaim': {
+        const claim = this.claims.complete(sender, req.claimId ?? req.taskKey, req)
+        this.changed()
+        return {claim}
+      }
       case 'edit': case 'term': case 'release': case 'close': break
       default: throw Error('未知操作')
     }
@@ -113,6 +192,8 @@ class Room {
     }
     if (req.type==='close') {
       if (!human && a.peer.driver.state==='manual') throw Error('用户正在接管此终端')
+      this.softQueue.failAll(a.id, '会话已退出')
+      this.claims.markOwnerOffline(a.id, 'session_closing')
       a.peer.close()
     } else {
       if(!human) throw Error('仅限项目用户')
@@ -123,6 +204,7 @@ class Room {
   }
   dispose() {
     if (this.closed) return
+    this.softQueue.clear()
     for (const a of [...this.agents.values()]) a.peer.dispose()
     this.agents.clear()
     this.closed=true
