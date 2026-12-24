@@ -119,19 +119,29 @@
     submitted: '已提交', delivered: '已送达', working: '处理中', interrupting: '打断中',
   }
 
-  function renderMessage(message) {
+  function appendProse(target, text) {
+    const parts = text.split(/(@[\p{L}\p{N}_.-]+)/u)
+    parts.forEach((part, i) => target.append(i % 2 ? el('mark', part) : part))
+  }
+
+  function renderMessage(message, grouped = false) {
     const mine = message.author === room.user
-    const item = el('article', '', mine ? 'me' : color(message.author))
+    const cls = (mine ? 'me' : color(message.author)) + (grouped ? ' grouped' : '')
+    const item = el('article', '', cls)
     item.dataset.id = message.id
     const meta = el('div', '', 'metadata')
+    const tag = el('span', '#' + message.id, 'msg-id')
     const name = el('b', message.author)
     const stamp = el('time', message.stamp)
-    if (mine) meta.append(name, stamp)
-    else meta.append(icon(message.icon), stamp, name)
+    if (mine) meta.append(tag, name, stamp)
+    else meta.append(icon(message.icon), name, stamp, tag)
 
     const body = el('p')
-    const parts = message.body.split(/(@[\p{L}\p{N}_.-]+)/u)
-    parts.forEach((text, i) => body.append(i % 2 ? el('mark', text) : text))
+    if (renderHighlighted) {
+      body.append(renderHighlighted(message.body, document, { renderText: appendProse }))
+    } else {
+      appendProse(body, message.body)
+    }
     item.append(meta, body, renderReceipts(message))
     return item
   }
@@ -169,12 +179,15 @@
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 12
   feed.onscroll = () => { latest.hidden = atBottom() }
 
+  let lastRendered = null
+
   // State contains a sliding window. Keep older nodes, replacing just the receipts that changed.
   function mergeMessages(messages, history = false) {
     const follow = !history && atBottom()
     const anchor = history && log.firstElementChild
     const top = anchor && anchor.getBoundingClientRect().top
     const fragment = document.createDocumentFragment()
+    let prev = history ? null : lastRendered
     for (const message of messages) {
       const previous = rows.get(message.id)
       const receipts = JSON.stringify(message.deliveries)
@@ -183,11 +196,15 @@
           previous.node.lastElementChild.replaceWith(renderReceipts(message))
           previous.receipts = receipts
         }
+        prev = message
         continue
       }
-      const node = renderMessage(message)
+      const grouped = !!(shouldGroupMessage && shouldGroupMessage(prev, message))
+      const node = renderMessage(message, grouped)
       fragment.append(node)
-      rows.set(message.id, { node, receipts })
+      rows.set(message.id, { node, receipts, message })
+      prev = message
+      if (!history) lastRendered = message
     }
     if (history) {
       older.disabled = false
@@ -260,8 +277,29 @@
       : launchMode(cli) + ' · ' + effort
   }
 
+  let showAllIcons = false
+
+  function refreshIconGrid(query = '') {
+    const grid = $('iconGrid')
+    if (!grid || !room || !renderIconGrid) return
+    const selected = $('icon').value.trim()
+    renderIconGrid(grid, room.icons, {
+      selected,
+      query,
+      showAll: showAllIcons,
+      onToggleAll: next => {
+        showAllIcons = next
+        refreshIconGrid(query)
+      },
+    }, picked => {
+      $('icon').value = picked
+      previewIcon()
+      refreshIconGrid('')
+    })
+  }
+
   function previewIcon() {
-    const value = $('icon').value
+    const value = $('icon').value.trim()
     $('sample').replaceChildren(icon(room.icons.includes(value) ? value : 'question'))
   }
 
@@ -270,6 +308,7 @@
     editing = agent
     invokingCommand = command
     submitted = null
+    showAllIcons = false
     $('settings').reset()
     $('problem').hidden = true
     $('save').disabled = false
@@ -280,11 +319,11 @@
     let n = 1
     while (room.agents.some(a => a.name === 'Agent' + n)) n++
     $('nick').value = agent?.name || 'Agent' + n
-    if (!$('icons').children.length) $('icons').replaceChildren(...room.icons.map(name => new Option(name, name)))
     $('icon').value = agent?.icon || { codex: 'terminal', claude: 'code', gemini: 'beaker' }[cli]
     $('prompt').value = prompt
     showOptions()
     previewIcon()
+    refreshIconGrid('')
     panel.showModal()
     $('nick').select()
   }
@@ -320,7 +359,11 @@
   }
   $('cancel').onclick = () => panel.close()
   $('launch').onclick = () => settings()
-  $('icon').oninput = previewIcon
+  $('icon').oninput = () => {
+    previewIcon()
+    const typed = $('icon').value.trim()
+    refreshIconGrid(room?.icons.includes(typed) ? '' : typed)
+  }
   $('icon').onfocus = () => $('icon').select()
   $('cli').onchange = showOptions
   panel.onclose = () => { submitted = null }
