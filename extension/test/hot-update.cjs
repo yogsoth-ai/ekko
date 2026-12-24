@@ -311,7 +311,7 @@ async function runRound(t, mode) {
   session.input('human-draft-only')
   await until(() => session.driver.state === 'manual', 4000, 'manual takeover')
   triggerPalette('manual')
-  const manualBody = 'blocked-manual-' + mode
+  const manualBody = '@Worker blocked-manual-' + mode
   const manualRes = room.dispatch('human', { type: 'say', body: manualBody })
   await wait(80)
   const manualSubmissions = readSubmissions(logFile).filter(s => s.text.includes(manualBody)).length

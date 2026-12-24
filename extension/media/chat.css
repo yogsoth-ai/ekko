@@ -196,6 +196,9 @@ dialog form { display: grid; gap: 15px; }
 #notice { color: var(--amber); justify-content: space-between; padding-left: 6px; }
 #error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
 #hint { margin-left: auto; }
+#paletteToggle { margin-left: auto; }
+#paletteToggle[aria-pressed=true] { color: var(--mint); }
+#audience { padding: 3px; border-radius: 4px; background: var(--vscode-dropdown-background, #232933); color: var(--vscode-dropdown-foreground, white); }
 .box {
   display: flex;
   align-items: flex-start;

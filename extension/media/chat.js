@@ -115,7 +115,7 @@
   }
 
   const receipts = {
-    manual: '手动接管，未投递', failed: '未投递', pending: '投递中',
+    manual: '手动接管，未投递', failed: '未投递', pending: '投递中', queued: '已排队',
     submitted: '已提交', delivered: '已送达', working: '已开始处理', interrupting: '打断中',
   }
 
@@ -153,7 +153,8 @@
       const text = name + ' · ' + label + (reason && !label.includes(reason) ? ' · ' + reason : '')
       list.append(el('span', text, status))
     }
-    if (!message.deliveries.length) list.append('无收件人')
+    if (message.refMessage) list.append('沿用 #' + message.refMessage + ' · 未重复唤醒')
+    else if (!message.deliveries.length) list.append(message.kind === 'note' ? '仅记录' : '无收件人')
     return list
   }
 
@@ -508,10 +509,10 @@
   $('at').onclick = () => insertMention('')
 
   function deliveryHint(body) {
-    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending)
+    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending, $('audience').value)
     if (pending) return '等待频道确认…'
     if (body.trimStart().startsWith('/')) return '会话操作'
-    return '广播 · 会打断工作中的收件人'
+    return '请核对投递方式'
   }
 
   function updateInput() {
@@ -555,12 +556,15 @@
     if (!room || !body || pending) return
     $('notice').hidden = true
     if (body.startsWith('/')) return invoke(draft.value)
+    const kind = $('audience').value
+    if (kind && !mentions(body).next().done) return showError('点名时请选自动。引用名字请用反引号。')
     pending = { body, draft: draft.value, after: room.messages.at(-1)?.id || 0 }
     updateInput()
-    post({ type: 'say', body })
+    post(kind ? { type: 'say', body, kind } : { type: 'say', body })
   }
 
   $('go').onclick = send
+  $('audience').onchange = updateInput
   draft.oninput = () => {
     pointer = entries.length
     updateInput()
@@ -695,9 +699,12 @@
     if (prevLink) prevLink.remove()
     previousKey = prevKey
     activeKey = targetKey
+    $('paletteToggle').setAttribute('aria-pressed', String(activeKey === 'accent'))
     activeLink = targetKey === 'accent' ? candidateLink : null
     return true
   }
+
+  $('paletteToggle').onclick = () => swapStylesheet(activeKey === 'accent' ? 'base' : 'accent', latestRevision + 1)
 
   function swapStylesheet(key, revision) {
     if (paletteDisposed) return false
@@ -794,6 +801,7 @@
         message.author === room.user && message.body === pending.body)) {
       remember(pending.draft)
       if (draft.value === pending.draft) draft.value = ''
+      $('audience').value = ''
       pending = null
     }
     updateInput()

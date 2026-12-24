@@ -47,6 +47,7 @@ function render(webview, extensionUri) {
       <section id="chat" aria-label="聊天">
         <div class="bar">
           <span class="hash">#</span><strong id="channel"></strong><small>全量记录</small>
+          <button id="paletteToggle" title="切换本面板配色" aria-label="切换本面板配色" aria-pressed="false"><i class="codicon codicon-color-mode" aria-hidden="true"></i></button>
         </div>
         <div id="feed" tabindex="0" aria-label="频道记录">
           <div id="log" role="log" aria-live="polite"></div>
@@ -63,6 +64,11 @@ function render(webview, extensionUri) {
             <button id="pickFile" title="插入文件路径" aria-label="插入文件路径"><i aria-hidden="true" class="codicon codicon-file"></i></button>
             <button id="pickFolder" title="插入目录路径" aria-label="插入目录路径"><i aria-hidden="true" class="codicon codicon-folder-opened"></i></button>
             <button id="pasteImage" title="粘贴剪贴板图片 (Alt+V)" aria-label="粘贴剪贴板图片"><i aria-hidden="true" class="codicon codicon-file-media"></i></button>
+            <select id="audience" aria-label="投递方式">
+              <option value="">自动</option>
+              <option value="note">仅记录</option>
+              <option value="all">全员</option>
+            </select>
             <small id="hint"></small>
           </div>
           <div id="picker" role="listbox" aria-label="补全" hidden></div>
@@ -70,7 +76,7 @@ function render(webview, extensionUri) {
             <span class="prompt" aria-hidden="true">›</span>
             <div class="editor-wrap">
               <pre id="draftHighlight" aria-hidden="true"></pre>
-              <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
+              <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker" placeholder="公开提问，或 @ 指定会话" spellcheck="false"></textarea>
             </div>
             <button id="go" class="primary" disabled title="发送 (Ctrl+Enter)" aria-label="发送">
               <i aria-hidden="true" class="codicon codicon-arrow-right"></i>

@@ -57,5 +57,6 @@ test('describeDelivery flags closing targets and zero-member notes accurately', 
   assert.equal(describeDelivery('@Reed @Kiln 同步', roster, mentions), '会话正在关闭，请核对收件人')
   assert.equal(describeDelivery('@Reed 同步', roster, mentions), '定向 · 1 位')
   assert.equal(describeDelivery('仅记录', [{ id: '2', name: 'Kiln', state: 'closing' }], mentions), '仅记录 · 当前无在线成员')
-  assert.equal(describeDelivery('全员', roster, mentions), '广播 · 会打断工作中的收件人')
+  assert.equal(describeDelivery('全员', roster, mentions), '公开 · 最多唤醒 1 位')
+  assert.equal(describeDelivery('全员', roster, mentions, false, 'all'), '广播 · 会打断工作中的收件人')
 })

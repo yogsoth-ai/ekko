@@ -216,10 +216,11 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.equal(await run('findElement("#draft").value'), '半截草稿')
     assert.equal(await run('saved.draft'), '半截草稿')
   })
-  await t.test('warns about broadcasts for email addresses and code samples', async () => {
+
+  await t.test('shows public routing for email addresses and code samples', async () => {
     for (const text of ['联系 name@example.com', '`@Vega`', '~~~\n@Vega\n~~~']) {
       await draft(text)
-      assert.match(await run('findElement("#hint").innerText'), /广播/)
+      assert.match(await run('findElement("#hint").innerText'), /最多唤醒 1 位/)
     }
     await draft('@Vega @Vega @Reed 复核')
     assert.match(await run('findElement("#hint").innerText'), /定向 · 2 位/)
@@ -453,6 +454,20 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     await click('#launch')
     assert.ok(await run('findElement("#panel").scrollWidth <= findElement("#panel").clientWidth'))
     await click('#cancel')
+  })
+  await t.test('all and note are explicit one-shot choices and never override mentions', async () => {
+    for (const kind of ['all','note']) {
+      await run('findElement("#audience").value=' + JSON.stringify(kind))
+      await draft('@Reed check')
+      await click('#go')
+      assert.deepEqual(await run('sent.splice(0)'), [])
+      const body = 'send ' + kind
+      await draft(body)
+      await click('#go')
+      assert.deepEqual(await run('sent.splice(0)'), [{type:'say',body,kind}])
+      await host({...room,messages:[...room.messages,{...room.messages[1],id:kind==='all'?901:902,body}]})
+      assert.equal(await run('findElement("#audience").value'), '')
+    }
   })
   await t.test('groups consecutive same-author messages and highlights fenced code in feed', async () => {
     await host({ ...room, messages: [

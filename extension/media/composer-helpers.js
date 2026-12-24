@@ -17,7 +17,7 @@ function selectableAgents(agents, op = '@', prefix = '') {
   })
 }
 
-function describeDelivery(body, agents, mentionsFn, pending = false) {
+function describeDelivery(body, agents, mentionsFn, pending = false, mode = '') {
   if (pending) return '等待频道确认…'
   if (String(body || '').trimStart().startsWith('/')) return '会话操作'
   const list = Array.isArray(agents) ? agents : []
@@ -33,8 +33,11 @@ function describeDelivery(body, agents, mentionsFn, pending = false) {
       names.add(name)
     }
   }
+  if (names.size && mode) return '点名时请选自动'
   if (names.size) return '定向 · ' + names.size + ' 位'
-  return active.length ? '广播 · 会打断工作中的收件人' : '仅记录 · 当前无在线成员'
+  if (mode === 'note') return '公开记录 · 不唤醒'
+  if (!active.length) return '仅记录 · 当前无在线成员'
+  return mode === 'all' ? '广播 · 会打断工作中的收件人' : '公开 · 最多唤醒 1 位'
 }
 
 function resolveSendKey(event, mode = 'ctrlEnter') {
