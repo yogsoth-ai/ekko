@@ -103,3 +103,53 @@ test('unfinished code and numeric exponents keep their lexical context', () => {
   assert.equal(tokenizeCode('"# unfinished', 'py')[0].kind, 'string')
   assert.equal(tokenizeCode('const', 'constructor')[0].kind, 'keyword')
 })
+
+function classes(node, result = {}) {
+  assert.ok(['#fragment', '#text', 'span'].includes(node.tag))
+  if (node.className) (result[node.className] ||= []).push(node.textContent)
+  for (const child of node.children) classes(child, result)
+  return result
+}
+
+test('Markdown keeps markers and highlights nested inline and block syntax', () => {
+  const source = '# Title **bold *also***\r\n> 1. [x] _done_ ~~old~~\n- ``a ` b``\nTitle\n===\n\n---\n    **literal**\n'
+  const frag = renderHighlighted(source, fakeDocument())
+  assert.equal(frag.textContent, source)
+  assert.deepEqual(classes(frag), {
+    'hl-heading': ['# Title **bold *also***', 'Title\n===\n'],
+    'hl-bold': ['**bold *also***'], 'hl-italic': ['*also*', '_done_'],
+    'hl-quote': ['> 1. [x] _done_ ~~old~~'], 'hl-list': ['1. [x] ', '- '],
+    'hl-strike': ['~~old~~'], 'hl-raw': ['``a ` b``', '    **literal**'], 'hl-rule': ['---'],
+  })
+})
+
+test('links, images and raw HTML remain inert, with no markup interpretation in code', () => {
+  const links = ['[a](https://x/(y))', '![x](javascript:alert(1))', '[b][id]', '<a@b.test>', '<https://example.com>']
+  const source = links.join(' ') + '\n[id]: /path\n<img src=x onerror=evil()>\n`**raw**`\n~~~js\n"**raw**"\n~~~'
+  const frag = renderHighlighted(source, fakeDocument())
+  assert.equal(frag.textContent, source)
+  const found = classes(frag)
+  assert.deepEqual(found['hl-link'], [...links, '[id]: /path'])
+  assert.deepEqual(found['hl-string'], ['"**raw**"'])
+  assert.equal(found['hl-bold'], undefined)
+})
+
+test('prose callbacks see mentions inside emphasis but skip inline and fenced code', () => {
+  const source = '## **@Ada** `@inline` [@link](url)\n~~~\n@code\n~~~\n@Bob'
+  const doc = fakeDocument()
+  const seen = []
+  const frag = renderHighlighted(source, doc, { renderText(parent, text) {
+    seen.push(...text.match(/@\w+/g) || [])
+    parent.appendChild(doc.createTextNode(text))
+  } })
+  assert.deepEqual(seen, ['@Ada', '@Bob'])
+  assert.equal(frag.textContent, source)
+})
+
+test('escapes, identifiers, unfinished drafts and long punctuation stay literal', () => {
+  for (const source of ['a_b_c \\*word\\* **open', '`'.repeat(12000) + 'x`', '*'.repeat(24000), 'a\u0000中\u0301\r\n\t\n']) {
+    const frag = renderHighlighted(source, fakeDocument())
+    assert.equal(frag.textContent, source)
+    assert.equal(classes(frag)['hl-italic'], undefined)
+  }
+})

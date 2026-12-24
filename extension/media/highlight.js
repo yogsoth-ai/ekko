@@ -136,36 +136,150 @@ function tokenizeCode(code, lang = '') {
   return tokens
 }
 
+function span(parent, doc, kind, text) {
+  const node = doc.createElement('span')
+  node.className = 'hl-' + kind
+  if (text !== undefined) node.textContent = text
+  parent.appendChild(node)
+  return node
+}
+
+// Pair matching runs before creating nodes. Unmatched delimiters in a
+// partially typed draft remain ordinary text. Backticks take precedence.
+function appendInline(parent, doc, text, prose) {
+  const ticks = new Map()
+  const pairs = new Map()
+  for (const match of text.matchAll(/`+/g)) {
+    const prev = ticks.get(match[0])
+    if (prev !== undefined) pairs.set(prev, match.index + match[0].length)
+    ticks.set(match[0], match.index)
+  }
+  const marks = []
+  const stack = []
+  const pattern = /\\[\\`*_~!\[\]<>|]|`+|!?\[(?:\\.|[^\]\\[])*\](?:\((?:\\.|[^()\\]|\([^()]*\))*\)|\[[^\]]*\])|<(?:https?:\/\/|mailto:)[^<>\s]+>|<[\w.+-]+@[\w.-]+>|https?:\/\/[^\s<>]+|[*]+|_+|~+/gi
+  for (let match; (match = pattern.exec(text));) {
+    const start = match.index
+    const marker = match[0]
+    if (marker[0] === '\\') continue
+    if (marker[0] === '`') {
+      const end = pairs.get(start)
+      if (end !== undefined) {
+        marks.push({ start, end, kind: 'raw' })
+        pattern.lastIndex = end
+      }
+      continue
+    }
+    const end = pattern.lastIndex
+    if (!/^[*_~]/.test(marker)) {
+      marks.push({ start, end, kind: 'link' })
+      continue
+    }
+    if (marker.length > 3 || (marker[0] === '~' && marker !== '~~')) continue
+    const before = text[start - 1] || ' '
+    const after = text[end] || ' '
+    if (marker[0] === '_' && /\w/.test(before) && /\w/.test(after)) continue
+    let remaining = marker.length
+    if (!/\s/.test(before)) {
+      while (remaining && stack.length) {
+        const open = stack.at(-1)
+        if (open.char !== marker[0] || open.size > remaining) break
+        remaining -= open.size
+        stack.pop()
+        open.matched = true
+        marks.push({ start: end - remaining - open.size, end: end - remaining, close: true })
+      }
+    }
+    if (/\s/.test(after) || stack.length >= 64) continue
+    while (remaining) {
+      const size = Math.min(2, remaining)
+      const kind = marker[0] === '~' ? 'strike' : size === 2 ? 'bold' : 'italic'
+      const open = { start: end - remaining, end: end - remaining + size, char: marker[0], size, kind }
+      marks.push(open)
+      stack.push(open)
+      remaining -= size
+    }
+  }
+
+  const parents = [parent]
+  let cursor = 0
+  for (const mark of marks) {
+    if (mark.size && !mark.matched) continue
+    const target = parents.at(-1)
+    if (cursor < mark.start) prose(target, text.slice(cursor, mark.start))
+    const literal = text.slice(mark.start, mark.end)
+    if (mark.close) {
+      target.appendChild(doc.createTextNode(literal))
+      parents.pop()
+    } else {
+      const node = span(target, doc, mark.kind)
+      node.appendChild(doc.createTextNode(literal))
+      if (mark.size) parents.push(node)
+    }
+    cursor = mark.end
+  }
+  if (cursor < text.length) prose(parent, text.slice(cursor))
+}
+
+function appendMarkdown(fragment, doc, text, prose) {
+  const lines = linesOf(text)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    let body = line.replace(/[\r\n]+$/, '')
+    const ending = line.slice(body.length)
+    let target = fragment
+    const quote = body.match(/^(?: {0,3}>[ \t]?)+/)
+    if (quote) {
+      target = span(fragment, doc, 'quote')
+      target.appendChild(doc.createTextNode(quote[0]))
+      body = body.slice(quote[0].length)
+    }
+    const next = lines[i + 1]?.trimEnd()
+    if (body.trim() && next && /^ {0,3}(?:=+|-+)$/.test(next) && !quote && !/^ {0,3}(?:[-+*]|\d+[.)])\s/.test(body)) {
+      const heading = span(target, doc, 'heading')
+      appendInline(heading, doc, body, prose)
+      heading.appendChild(doc.createTextNode(ending + lines[++i]))
+      continue
+    }
+    if (/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(body)) {
+      span(target, doc, 'rule', body)
+    } else if (/^ {0,3}\[[^\]]+\]:[ \t]*\S/.test(body)) {
+      span(target, doc, 'link', body)
+    } else if (/^(?: {4}|\t)/.test(body)) {
+      span(target, doc, 'raw', body)
+    } else {
+      const list = body.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?/)
+      if (list) {
+        span(target, doc, 'list', list[0])
+        body = body.slice(list[0].length)
+      }
+      if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(body)) target = span(target, doc, 'heading')
+      appendInline(target, doc, body, prose)
+    }
+    if (ending) fragment.appendChild(doc.createTextNode(ending))
+  }
+}
+
 function renderHighlighted(source, doc, options = {}) {
   const frag = doc.createDocumentFragment()
   const segments = parseFencedBlocks(source)
-  const renderText = options.renderText
+  const prose = options.renderText || ((parent, text) => parent.appendChild(doc.createTextNode(text)))
   for (const seg of segments) {
     if (seg.type === 'text') {
-      if (renderText) renderText(frag, seg.text)
-      else frag.appendChild(doc.createTextNode(seg.text))
+      appendMarkdown(frag, doc, seg.text, prose)
       continue
     }
     if (seg.type === 'fence-open' || seg.type === 'fence-close') {
-      const span = doc.createElement('span')
-      span.className = 'hl-fence'
-      span.textContent = seg.text
-      frag.appendChild(span)
+      span(frag, doc, 'fence', seg.text)
       continue
     }
-    const block = doc.createElement('span')
-    block.className = 'hl-code'
+    const block = span(frag, doc, 'code')
     for (const tok of tokenizeCode(seg.text, seg.lang)) {
       if (tok.kind === 'plain') {
         block.appendChild(doc.createTextNode(tok.text))
       } else {
-        const span = doc.createElement('span')
-        span.className = 'hl-' + tok.kind
-        span.textContent = tok.text
-        block.appendChild(span)
+        span(block, doc, tok.kind, tok.text)
       }
     }
-    frag.appendChild(block)
   }
   return frag
 }
