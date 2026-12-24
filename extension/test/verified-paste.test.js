@@ -6,7 +6,7 @@ const { Driver, classify } = require('../driver')
 
 const composer = body => '────────────\n❯ ' + body + '\n────────────\n  ⏵⏵ bypass permissions on'
 
-function interrupted(t, sender) {
+function interrupted(t, sender, body = 'continue review') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const writes = []
   const statuses = []
@@ -16,10 +16,10 @@ function interrupted(t, sender) {
   }, () => {}, { initialTask: 'prior request' })
   const paint = text => driver.screen(classify('claude', text, 1), text)
   driver.screen('busy')
-  driver.deliver(sender, 'continue review', status => statuses.push(status))
+  driver.deliver(sender, body, status => statuses.push(status))
   paint(composer(''))
   t.mock.timers.tick(125)
-  const expected = '[Ekko · ' + sender + '] continue review'
+  const expected = '[Ekko · ' + sender + '] ' + body
   assert.deepEqual(writes, ['\x1b', '\x1b[200~' + expected + '\x1b[201~'])
   return { driver, statuses, writes, paint, expected }
 }
@@ -52,4 +52,28 @@ test('manual input cancels an interrupted paste between redraws', t => {
   driver.input('human edit')
   paint(composer(expected))
   assert.deepEqual(writes.slice(2), ['human edit'])
+})
+
+test('Claude waits for the rest of a Chinese paste across soft wraps', t => {
+  const { paint, expected, writes } = interrupted(t, 'USER Pthahnix', '请核对导出结果和交接记录')
+  const wrapped = expected.replace('核对', '核对\n  ')
+  paint(composer(wrapped.slice(0, -4)))
+  assert.equal(writes.length, 2)
+  paint(composer(wrapped))
+  assert.deepEqual(writes.slice(2), ['\r'])
+})
+
+test('a confirmation above a matching Claude composer stops the pending Enter', t => {
+  const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed')
+  paint(composer(expected.slice(0, 9)))
+  paint('Permission required\nEnter to confirm\n' + composer(expected))
+  paint(composer(expected))
+  assert.equal(writes.length, 2)
+  assert.deepEqual(statuses, ['interrupting', 'failed'])
+})
+
+test('approval words quoted by the sender in the verified message do not block Enter', t => {
+  const { paint, expected, writes } = interrupted(t, 'PEER Reed', 'Explain the text Enter to confirm')
+  paint(composer(expected))
+  assert.deepEqual(writes.slice(2), ['\r'])
 })
