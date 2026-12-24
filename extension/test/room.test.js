@@ -150,3 +150,88 @@ test('ten independent sessions, including self close without a cascade',t=>{
   assert.equal(room.state().agents.length,9)
   assert.throws(()=>room.dispatch(first.id,{type:'say',body:'status'}))
 })
+
+test('zero-member human notes persist while unknown mentions still throw', t => {
+  const {room} = project(t)
+  const note = room.dispatch('human', {type:'say', body:'remember to add hot reload'})
+  assert.deepEqual(note.targets, [])
+  assert.equal(note.reason, 'no_online_members')
+  assert.equal(room.state().messages.length, 1)
+  assert.equal(room.state().messages[0].body, 'remember to add hot reload')
+  assert.throws(() => room.dispatch('human', {type:'say', body:'@Ghost check'}), /unknown recipient/)
+})
+
+test('scoped public routing wakes zero on notice, one owner on question, zero on duplicate, and two on explicit review', t => {
+  const {room, peers, spawn} = project(t)
+  const noctelle = spawn('Noctelle')
+  const lyra = spawn('Lyra', 'claude')
+  const meridien = spawn('Meridien', 'codex')
+  const vesper = spawn('Vesper', 'gemini')
+
+  // Claim export topic to Meridien
+  room.dispatch(meridien.id, {type:'claim', taskKey:'export-task', topic:'export', outPath:'out/e.json'})
+
+  // 1. Notice -> 0 wakeups across 4 online members, readable by all
+  const n = room.dispatch('human', {type:'say', body:'FYI schema frozen', kind:'notice', topic:'export'})
+  assert.deepEqual(n.targets, [])
+  assert.equal(peers.reduce((acc, p) => acc + p.writes.length, 0), 0)
+  assert.equal(room.dispatch(lyra.id, {type:'history'}).messages.some(m => m.id === n.id), true)
+
+  // 2. Question on export -> wakes ONLY Meridien (1 wakeup)
+  const q1 = room.dispatch('human', {type:'say', body:'Export JSON schema?', kind:'question', topic:'export', version:'v1', requestId:'q-1'})
+  assert.deepEqual(q1.targets, ['Meridien'])
+  assert.equal(peers[2].writes.length, 1)
+  assert.equal(peers[0].writes.length + peers[1].writes.length + peers[3].writes.length, 0)
+
+  // 3. Exact same question on same version -> 0 new wakeups, cites q1.id
+  const q2 = room.dispatch(lyra.id, {type:'say', body:'Export   JSON schema?', kind:'question', topic:'export', version:'v1'})
+  assert.deepEqual(q2.targets, [])
+  assert.equal(q2.reason, 'reused')
+  assert.equal(q2.reference, q1.id)
+  assert.equal(peers[2].writes.length, 1)
+
+  // 4. Explicit review mention -> wakes exactly 2 peers, keeps targeted visibility isolated
+  const rev = room.dispatch('human', {type:'say', body:'@Lyra @Vesper review export', kind:'question'})
+  assert.deepEqual(rev.targets, ['Lyra', 'Vesper'])
+  assert.equal(peers[1].writes.length, 1)
+  assert.equal(peers[3].writes.length, 1)
+  assert.equal(room.dispatch(noctelle.id, {type:'history'}).messages.some(m => m.id === rev.id), false)
+
+  // 5. Explicit all-hands -> wakes all 4 peers
+  const all = room.dispatch('human', {type:'say', body:'stop immediately', kind:'all'})
+  assert.equal(all.targets.length, 4)
+})
+
+test('peer soft delivery queues without Esc while busy and closing moves active claim to suspect', t => {
+  const {room, peers, spawn} = project(t)
+  const noctelle = spawn('Noctelle')
+  const meridien = spawn('Meridien')
+  const lyra = spawn('Lyra')
+
+  const {claim} = room.dispatch(meridien.id, {type:'claim', taskKey:'export-job', topic:'export', pid:1234})
+  peers[1].driver.screen('busy')
+
+  // Peer message while Meridien is busy must NOT send Esc, queues until idle
+  room.dispatch(noctelle.id, {type:'say', body:'@Meridien include attachments'})
+  assert.equal(peers[1].writes.filter(w => w === '\x1b').length, 0)
+  assert.equal(peers[1].writes.length, 0)
+  assert.equal(room.state().messages.at(-1).deliveries[0].status, 'queued')
+
+  // Returning to idle delivers without Esc
+  peers[1].driver.screen('idle')
+  assert.equal(peers[1].writes.filter(w => w === '\x1b').length, 0)
+  assert.equal(peers[1].writes.length, 1)
+
+  // Closing Meridien moves active claim to suspect, then Lyra inspects and takes over
+  room.dispatch('human', {type:'close', id:meridien.id})
+  const afterClose = room.dispatch(lyra.id, {type:'claims'}).claims.find(c => c.claimId === claim.claimId)
+  assert.equal(afterClose.state, 'suspect')
+  const inspected = room.dispatch(lyra.id, {type:'inspect', claimId:claim.claimId}).claim
+  assert.equal(inspected.state, 'inspecting')
+  const rec = room.dispatch(lyra.id, {
+    type:'reconcile', claimId:claim.claimId, jobState:'dead', sessionExited:true, outputCommitted:false, takeover:true,
+  })
+  assert.equal(rec.decision, 'taken_over')
+  assert.equal(rec.claim.epoch, 2)
+  assert.equal(rec.claim.ownerName, 'Lyra')
+})
