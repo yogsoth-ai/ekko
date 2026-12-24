@@ -6,6 +6,19 @@ const { History } = require('./history')
 
 const attachmentPattern = /(?:"([^"\r\n]*?[\\/]channel[\\/]attachments[\\/][^"\r\n]+)"|'([^'\r\n]*?[\\/]channel[\\/]attachments[\\/][^'\r\n]+)'|((?:[A-Za-z]:[\\/]|\/|\.{0,2}[\\/])?[^\s"'<>|]*?channel[\\/]attachments[\\/][^\s"'<>|),;，。；、]+))/gi
 
+const receiptLabels = {
+  delivered: '已送达',
+  working: '已开始',
+  submitted: '已提交',
+  queued: '排队中',
+  pending: '投递中',
+  interrupting: '打断中',
+  failed: '未投递',
+  manual: '手动接管',
+}
+
+const ackOnlyPattern = /^(?:@[\p{L}\p{N}_.-]+\s+)*(?:收到|已收到|好的|明白|了解|ok|okay|ack|roger|got it|hello world)[。.!！\s]*$/iu
+
 function readAllMessages(historyOrRoot, { fromId = 1, toId = Number.MAX_SAFE_INTEGER, pageSize = 200 } = {}) {
   const owns = typeof historyOrRoot === 'string'
   const history = owns ? new History(historyOrRoot) : historyOrRoot
@@ -65,22 +78,8 @@ function extractAttachments(body, projectRoot = '') {
   return results
 }
 
-const receiptLabels = {
-  delivered: '已送达',
-  working: '已开始',
-  submitted: '已提交',
-  queued: '排队中',
-  pending: '投递中',
-  interrupting: '打断中',
-  failed: '未投递',
-  manual: '手动接管',
-}
-
-const ackOnlyPattern = /^(?:@[p{L}p{N}_.-]+s+)*(?:收到|已收到|好的|明白|了解|ok|okay|ack|roger|got it|hello world)[。.!！s]*$/iu
-
 function escapeCell(text) {
-  return String(text ?? '').replace(/|/g, '\|').replace(/?
-/g, ' ')
+  return String(text ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
 }
 
 function formatBeijingTime(date = new Date()) {
@@ -142,13 +141,11 @@ function renderMessageBlock(msg, attachments, linkPrefix = '') {
   if (msg.topic) tags.push(`topic:${msg.topic}`)
   if (msg.kind) tags.push(`kind:${msg.kind}`)
   if (msg.refMessage !== undefined && msg.refMessage !== null) tags.push(`ref:#${msg.refMessage}`)
-  const tagText = tags.length ? ` · ` + tags.map(t => `\`${t}\``).join(' ') : ''
+  const tagText = tags.length ? ' · ' + tags.map(t => '`' + t + '`').join(' ') : ''
   const lines = [
     `### #${msg.id} · ${msg.stamp} · ${msg.author}${tagText}`,
     '',
-    String(msg.body || '').replace(/
-/g, '
-').trimEnd(),
+    String(msg.body || '').replace(/\r\n/g, '\n').trimEnd(),
     '',
   ]
   const deliveries = msg.deliveries || []
@@ -165,8 +162,7 @@ function renderMessageBlock(msg, attachments, linkPrefix = '') {
     lines.push(`- **附件**：${refs}`)
   }
   lines.push('')
-  return lines.join('
-')
+  return lines.join('\n')
 }
 
 function renderChannelMarkdown(messages, options = {}) {
@@ -278,12 +274,7 @@ function renderChannelMarkdown(messages, options = {}) {
   }
 
   return {
-    markdown: lines.join('
-').replace(/
-{3,}/g, '
-
-').trimEnd() + '
-',
+    markdown: lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n',
     stats: {
       messages: messages.length,
       receipts: receiptCount,
