@@ -12,7 +12,7 @@ function selectableAgents(agents, op = '@', prefix = '') {
   const needle = String(prefix || '').toLowerCase()
   return (Array.isArray(agents) ? agents : []).filter(agent => {
     if (!agent || INACTIVE_STATES.has(agent.state)) return false
-    if (op === '/release' && agent.state !== 'manual') return false
+    if (op === '/release' && !['manual','input_guard'].includes(agent.state)) return false
     return !needle || String(agent.name || '').toLowerCase().startsWith(needle)
   })
 }

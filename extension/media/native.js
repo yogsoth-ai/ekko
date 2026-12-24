@@ -43,7 +43,8 @@
 
   function label(agent) {
     $('terminalName').textContent = agent.name
-    $('terminalState').textContent = agent.state === 'manual' ? '手动接管' : '输入即接管'
+    $('terminalState').textContent = agent.state === 'manual' ? '手动接管'
+      : agent.state === 'input_guard' ? '输入保护' : '输入时暂停投递'
   }
 
   window.addEventListener('ekko-open', ({ detail: { id } }) => {
