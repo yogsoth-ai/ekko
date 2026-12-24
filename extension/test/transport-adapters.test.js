@@ -194,3 +194,70 @@ test('Claude resumes an explicit UUID and leaves conflicting launchers for manua
     assert.throws(()=>fixture('claude',{command:{file:'cc',prefix:[flag]}}),/conflict/)
   }
 })
+
+function gemini() {
+  const f = fixture('gemini')
+  assert.deepEqual(f.launch.args,['--acp'])
+  assert.equal(f.frames[0].params.protocolVersion,1)
+  f.child.stderr.write('Project hooks dis')
+  f.child.stderr.write('abled in untrusted folder\n')
+  f.reply({protocolVersion:1})
+  assert.equal(f.frames[1].method,'session/new')
+  assert.deepEqual(f.frames[1].params,{cwd:process.cwd(),mcpServers:[]})
+  f.reply({sessionId:'gem'})
+  assert.equal(f.adapter.state,'idle')
+  assert.equal(f.adapter.hooksDisabled,true)
+  f.adapter.prompt(7,5,'prompt')
+  assert.equal(f.frames[2].method,'session/prompt')
+  assert.equal(f.frames[2].params.sessionId,'gem')
+  return f
+}
+
+test('ACP works without SessionStart and only accepts matching updates and end_turn', () => {
+  const {adapter,send,frames,reply,receipts} = gemini()
+  assert.throws(()=>adapter.interrupt(7))
+  const update = (sessionId,sessionUpdate)=>send({method:'session/update',params:{sessionId,update:{sessionUpdate}}})
+  update('other','agent_message_chunk')
+  update('gem','available_commands_update')
+  reply({stopReason:'end_turn'},999)
+  assert.equal(receipts.length,0)
+  update('gem','agent_message_chunk')
+  update('gem','agent_message_chunk')
+  const id = frames[2].id
+  reply({stopReason:'end_turn'})
+  adapter.prompt(7,6,'more')
+  reply({stopReason:'end_turn'},id)
+  reply({stopReason:'max_tokens'})
+  assert.deepEqual(receipts.map(r=>r.status),['working','completed','failed'])
+})
+
+test('Gemini rejects incompatible negotiation, invalid sessions and malformed lines', () => {
+  for (const frame of [{jsonrpc:'1.0',result:{protocolVersion:1}},{result:{protocolVersion:2}},{error:{}}]) {
+    const f = fixture('gemini')
+    f.send({id:f.frames[0].id,...frame})
+    assert.equal(f.adapter.state,'closed')
+    assert.equal(f.frames.length,1)
+  }
+  const f = fixture('gemini')
+  f.reply({protocolVersion:1})
+  f.reply({sessionId:' '})
+  assert.equal(f.adapter.state,'closed')
+  const g = gemini()
+  g.child.stdout.write('bad\n')
+  assert.equal(g.receipts[0].status,'unknown')
+  assert.throws(()=>g.adapter.prompt(7,7,'again'))
+})
+
+test('timeout freezes the prompt even if a matching response comes later', async () => {
+  const f = fixture('gemini',{timeout:10})
+  f.reply({protocolVersion:1})
+  f.reply({sessionId:'gem'})
+  f.adapter.prompt(7,8,'delayed')
+  await new Promise(resolve=>setTimeout(resolve,30))
+  f.reply({stopReason:'end_turn'})
+  assert.deepEqual(f.receipts.map(r=>r.status),['unknown'])
+  assert.equal(f.frames.length,3)
+  assert.equal(f.adapter.state,'closed')
+  f.adapter.close()
+  assert.equal(f.child.killed,true)
+})

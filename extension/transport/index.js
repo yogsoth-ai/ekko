@@ -4,6 +4,7 @@ const {isAbsolute} = require('node:path')
 const {promptFrame} = require('../transport-probe')
 const {createLease} = require('./lease')
 const clients = new Map([
+  ['gemini',require('./gemini-adapter')],
   ['claude',require('./claude-adapter')],
   ['codex',require('./codex-adapter')]
 ])
@@ -56,7 +57,9 @@ function createAdapter(cli, options) {
   const child = spawn(command.file,[...command.prefix,...wire.args],{cwd,env,shell:false,windowsHide:true})
   child.on('error',stop).on('close',stop)
   child.stdin.on('error',stop)
-  child.stderr.on('error',stop).resume()
+  child.stderr.on('error',stop)
+  if (wire.stderr) child.stderr.setEncoding('utf8').on('data',wire.stderr)
+  else child.stderr.resume()
   child.stdout.on('error',stop).on('end',stop).setEncoding('utf8').on('data',chunk=>{
     if (!current() || state === 'closed' || state === 'blocked') return
     const lines = (buffer+chunk).split('\n')
@@ -78,6 +81,7 @@ function createAdapter(cli, options) {
   arm()
   wire.start()
   return {
+    get hooksDisabled() { return wire.hooksDisabled },
     get state() { return current() ? state : 'revoked' },
     get sessionId() { return sessionId },
     prompt(expected,messageId,text) {
