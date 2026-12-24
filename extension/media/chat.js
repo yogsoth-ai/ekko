@@ -506,7 +506,187 @@
     } else recall(event)
   }
 
+
+  const baseStyleLink = $('ekko-base-style')
+  const accentTemplateLink = $('ekko-palette-accent')
+  const accentBaseHref = (() => {
+    if (!baseStyleLink || !accentTemplateLink) return null
+    try {
+      const baseUrl = new URL(baseStyleLink.href, location.href)
+      const accentUrl = new URL(accentTemplateLink.href, location.href)
+      return accentUrl.origin === baseUrl.origin ? accentUrl.toString() : null
+    } catch { return null }
+  })()
+  let lastBaseBrandColor = getComputedStyle(document.querySelector('.brand')).color
+  let activeKey = 'base'
+  let previousKey = 'base'
+  let activeLink = null
+  let latestRevision = 0
+  let inflight = null
+  let deferred = null
+  let composing = false
+  let paletteDisposed = false
+
+  function rectOf(node) {
+    const r = node.getBoundingClientRect()
+    return { w: r.width, h: r.height }
+  }
+
+  function snapshotMetrics() {
+    const draftNode = $('draft')
+    const draftStyle = getComputedStyle(draftNode)
+    return {
+      brandColor: getComputedStyle(document.querySelector('.brand')).color,
+      draft: rectOf(draftNode),
+      terminal: rectOf($('terminal')),
+      visibility: draftStyle.visibility,
+      pointerEvents: draftStyle.pointerEvents,
+    }
+  }
+
+  function cancelPendingPalette() {
+    if (inflight) {
+      inflight.cancelled = true
+      clearTimeout(inflight.timer)
+      inflight.link.onload = null
+      inflight.link.onerror = null
+      inflight.link.remove()
+      inflight = null
+    }
+    if (deferred) {
+      deferred.link?.remove()
+      deferred = null
+    }
+  }
+
+  function commitPalette(revision, targetKey, candidateLink) {
+    if (paletteDisposed || revision !== latestRevision) {
+      candidateLink?.remove()
+      return false
+    }
+    if (composing) {
+      deferred = { revision, targetKey, link: candidateLink }
+      return false
+    }
+    if (targetKey === activeKey) {
+      candidateLink?.remove()
+      return true
+    }
+    const before = snapshotMetrics()
+    if (activeKey === 'base') lastBaseBrandColor = before.brandColor
+    const prevLink = activeLink
+    const prevKey = activeKey
+    if (prevLink) {
+      prevLink.disabled = true
+      prevLink.media = 'not all'
+    }
+    if (targetKey === 'accent' && candidateLink) {
+      candidateLink.media = 'all'
+      candidateLink.disabled = false
+    }
+    const marker = getComputedStyle(document.documentElement).getPropertyValue('--ekko-palette').trim()
+    const after = snapshotMetrics()
+    const markerOk = marker === targetKey
+    const colorOk = targetKey === 'accent'
+      ? Boolean(after.brandColor) && after.brandColor !== lastBaseBrandColor && after.brandColor !== 'rgba(0, 0, 0, 0)'
+      : after.brandColor === lastBaseBrandColor
+    const geomOk = Math.abs(after.draft.w - before.draft.w) <= 1 &&
+      Math.abs(after.draft.h - before.draft.h) <= 1 &&
+      Math.abs(after.terminal.w - before.terminal.w) <= 1 &&
+      Math.abs(after.terminal.h - before.terminal.h) <= 1 &&
+      after.visibility !== 'hidden' &&
+      after.pointerEvents !== 'none'
+    if (!markerOk || !colorOk || !geomOk) {
+      if (candidateLink) {
+        candidateLink.disabled = true
+        candidateLink.media = 'not all'
+        candidateLink.remove()
+      }
+      if (prevLink) {
+        prevLink.media = 'all'
+        prevLink.disabled = false
+      }
+      return false
+    }
+    if (prevLink) prevLink.remove()
+    previousKey = prevKey
+    activeKey = targetKey
+    activeLink = targetKey === 'accent' ? candidateLink : null
+    return true
+  }
+
+  function swapStylesheet(key, revision) {
+    if (paletteDisposed) return false
+    if (!Number.isSafeInteger(revision) || revision <= latestRevision) return false
+    if (key !== 'base' && key !== 'accent' && key !== 'rollback') return false
+    latestRevision = revision
+    cancelPendingPalette()
+    const targetKey = key === 'rollback' ? previousKey : key
+    if (targetKey === 'base') return commitPalette(revision, 'base', null)
+    if (!accentBaseHref) return false
+    const url = new URL(accentBaseHref)
+    url.searchParams.set('rev', String(revision))
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = url.toString()
+    link.media = 'not all'
+    link.dataset.paletteCandidate = String(revision)
+    const req = { revision, targetKey, link, cancelled: false, timer: null }
+    const abort = () => {
+      if (req.cancelled) return
+      req.cancelled = true
+      clearTimeout(req.timer)
+      link.onload = null
+      link.onerror = null
+      link.remove()
+      if (inflight === req) inflight = null
+    }
+    req.timer = setTimeout(abort, 3000)
+    link.onload = () => {
+      if (req.cancelled || paletteDisposed || revision !== latestRevision) return abort()
+      clearTimeout(req.timer)
+      link.onload = null
+      link.onerror = null
+      if (inflight === req) inflight = null
+      commitPalette(revision, targetKey, link)
+    }
+    link.onerror = abort
+    inflight = req
+    document.head.append(link)
+    return true
+  }
+
+  function disposePalette() {
+    if (paletteDisposed) return
+    paletteDisposed = true
+    cancelPendingPalette()
+    document.removeEventListener('compositionstart', onCompositionStart, true)
+    document.removeEventListener('compositionend', onCompositionEnd, true)
+    window.removeEventListener('pagehide', disposePalette)
+    window.removeEventListener('beforeunload', disposePalette)
+  }
+
+  const onCompositionStart = () => { composing = true }
+  const onCompositionEnd = () => {
+    composing = false
+    if (deferred && !paletteDisposed) {
+      const ready = deferred
+      deferred = null
+      commitPalette(ready.revision, ready.targetKey, ready.link)
+    }
+  }
+  document.addEventListener('compositionstart', onCompositionStart, true)
+  document.addEventListener('compositionend', onCompositionEnd, true)
+  window.addEventListener('pagehide', disposePalette)
+  window.addEventListener('beforeunload', disposePalette)
+  window.ekkoPalette = {
+    swap: swapStylesheet,
+    state: () => ({ activeKey, previousKey, latestRevision, composing, disposed: paletteDisposed }),
+    dispose: disposePalette,
+  }
+
   window.addEventListener('message', ({ data }) => {
+    if (data.type === 'palette') return swapStylesheet(data.key, data.revision)
     if (data.type === 'history') return mergeMessages(data.messages, true)
     if (data.type === 'error') {
       older.disabled = false
