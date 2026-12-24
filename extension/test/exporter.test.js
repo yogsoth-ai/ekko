@@ -66,3 +66,73 @@ test('extractAttachments finds Windows, POSIX, and relative attachment paths saf
     { filename: 'missing-2.png', relativePath: 'channel/attachments/missing-2.png', exists: false, bytes: null },
   ])
 })
+
+test('renderChannelMarkdown includes message IDs, receipt ledger, attachments, and folds consecutive noise', t => {
+  const { renderChannelMarkdown } = require('../exporter')
+  const root = makeProject(t)
+  fs.writeFileSync(path.join(root, 'channel', 'attachments', 'ui-shot.png'), Buffer.from('1234567890'))
+
+  const sample = [
+    {
+      id: 1, stamp: '2026/12/23 20:54:00', author: 'Pthahnix', icon: '',
+      body: '看看截图 "d:\\proj\\channel\\attachments\\ui-shot.png"',
+      deliveries: [
+        { name: 'Vega', status: 'working', reason: '' },
+        { name: 'Reed', status: 'failed', reason: '手动接管' },
+      ],
+    },
+    {
+      id: 2, stamp: '2026/12/23 20:54:10', author: 'Vega', icon: 'code', kind: 'progress', visibility: 'public',
+      body: 'step 1 complete',
+      deliveries: [],
+    },
+    {
+      id: 3, stamp: '2026/12/23 20:54:15', author: 'Reed', icon: 'terminal',
+      body: '收到',
+      deliveries: [{ name: 'Pthahnix', status: 'delivered', reason: '' }],
+    },
+    {
+      id: 4, stamp: '2026/12/23 20:54:20', author: 'Vega', icon: 'code', kind: 'progress',
+      body: 'failed progress with delivery failure must never fold',
+      deliveries: [{ name: 'Reed', status: 'failed', reason: '会话尚未就绪' }],
+    },
+    {
+      id: 5, stamp: '2026/12/23 20:55:00', author: 'Vega', icon: 'code',
+      body: '@Pthahnix 已复现根因并给出修复方案。',
+      deliveries: [{ name: 'Pthahnix', status: 'delivered', reason: '' }],
+    },
+  ]
+
+  const { markdown, stats } = renderChannelMarkdown(sample, {
+    projectName: 'ekko',
+    projectRoot: root,
+    linkPrefix: '../..',
+    exportedAt: '2026/12/24 17:15:00',
+  })
+
+  assert.deepEqual(stats, {
+    messages: 5,
+    receipts: 5,
+    failures: 2,
+    attachments: 1,
+    foldedGroups: 1,
+    foldedMessages: 2,
+  })
+  assert.match(markdown, /# ekko 频道全量导出/)
+  assert.match(markdown, /### #1 · 2026\/12\/23 20:54:00 · Pthahnix/)
+  assert.match(markdown, /Reed: 未投递 \[failed\] \(手动接管\)/)
+  assert.match(markdown, /<details><summary>折叠过程\/回执噪音：#2–#3（共 2 条/)
+  // #4 had a failed delivery so it must stay OUTSIDE <details>
+  const afterDetails = markdown.split('</details>')[1]
+  assert.match(afterDetails, /### #4 · 2026\/12\/23 20:54:20 · Vega/)
+  assert.match(afterDetails, /### #5 · 2026\/12\/23 20:55:00 · Vega/)
+  // Attachment index links to relative path and message #1
+  assert.match(markdown, /\| ui-shot\.png \| #1 \| \[channel\/attachments\/ui-shot\.png\]\(\.\.\/\.\.\/channel\/attachments\/ui-shot\.png\) \| 存在 \(10 B\) \|/)
+
+  // foldNoise: false produces zero <details> blocks while keeping every message
+  const rawDump = renderChannelMarkdown(sample, { projectName: 'ekko', projectRoot: root, foldNoise: false })
+  assert.equal(rawDump.stats.foldedGroups, 0)
+  assert.equal(rawDump.markdown.includes('<details>'), false)
+  assert.match(rawDump.markdown, /### #2 ·/)
+  assert.match(rawDump.markdown, /### #3 ·/)
+})
