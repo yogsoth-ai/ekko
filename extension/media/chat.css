@@ -206,17 +206,52 @@ dialog form { display: grid; gap: 15px; }
 }
 .box:focus-within { border-color: var(--vscode-focusBorder, #598b7c); }
 .prompt { color: var(--mint); font: 23px var(--mono); }
-#draft {
+.editor-wrap {
+  position: relative;
   flex: 1;
-  resize: none;
-  outline: 0;
   min-width: 0;
-  font: 14px/1.65 var(--mono);
-  color: var(--vscode-input-foreground, var(--fg));
-  field-sizing: content;
+  display: grid;
+}
+#draftHighlight, #draft {
+  grid-area: 1 / 1;
+  margin: 0;
   padding: 4px 0;
+  min-width: 0;
+  width: 100%;
+  font: 14px/1.65 var(--mono);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
   min-height: 52px;
   max-height: min(170px, 30dvh);
+}
+#draftHighlight {
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--vscode-input-foreground, var(--fg));
+}
+#draft {
+  resize: none;
+  outline: 0;
+  color: transparent;
+  caret-color: var(--vscode-input-foreground, var(--fg));
+  background: transparent;
+  field-sizing: content;
+  overflow-y: auto;
+}
+#draft::placeholder { color: var(--vscode-input-placeholderForeground, var(--dim)); }
+#draft::selection { background: var(--vscode-editor-selectionBackground, #264f7888); }
+.hl-fence { color: var(--dim); opacity: .85; }
+.hl-keyword { color: var(--vscode-charts-purple, #d6b3fc); }
+.hl-string { color: var(--vscode-charts-green, #86dfc1); }
+.hl-comment { color: var(--dim); font-style: italic; }
+.hl-number { color: var(--vscode-charts-orange, #ffbc8a); }
+.shortcut-toggle {
+  padding: 1px 7px;
+  font: 11px/1.5 var(--mono);
+  border: 1px solid var(--line);
+  color: var(--fg);
 }
 #go { padding: 8px 11px; }
 footer {
@@ -282,7 +317,7 @@ footer span:last-child { margin-left: auto; }
   #chat .bar small, .prompt { display: none; }
   .actions { padding: 1px 0 4px; }
   #hint { line-height: 1.35; }
-  #draft { min-height: 40px; max-height: 20dvh; }
+  #draft, #draftHighlight { min-height: 40px; max-height: 20dvh; }
 }
 @media (max-width: 730px) {
   header { height: 42px; padding-inline: 10px; gap: 6px; }
@@ -328,7 +363,7 @@ footer span:last-child { margin-left: auto; }
   footer, .guide { display: none; }
   header { height: 35px; }
   .bar { height: 32px; }
-  #draft { min-height: 30px; max-height: 17dvh; }
+  #draft, #draftHighlight { min-height: 30px; max-height: 17dvh; }
   .compose { margin-bottom: 6px; }
   #notice { max-height: 32px; }
   #error { max-height: 32px; }
@@ -337,5 +372,5 @@ footer span:last-child { margin-left: auto; }
   .member small:nth-child(n + 3) { display: none; }
   aside { max-height: 82px; }
   .row { align-content: start; }
-  #draft { max-height: 18dvh; }
+  #draft, #draftHighlight { max-height: 18dvh; }
 }

@@ -8,9 +8,12 @@
   window.ekkoAgents = () => room?.agents || []
   const clients = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini' }
   const states = {
-    starting: '启动中', idle: '空闲', busy: '工作中', manual: '手动接管',
-    interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', external: '外部会话',
+    starting: '启动中', idle: '空闲', busy: '工作中', manual: '手动接管', input_guard: '输入保护',
+    interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', close_failed: '未确认退出', external: '外部会话',
   }
+  const { renderHighlighted } = window.ekkoHighlight || {}
+  const { renderIconGrid } = window.ekkoIconPicker || {}
+  const { normalizeSendMode, selectableAgents, resolveSendKey, shortcutFooter, shouldGroupMessage } = window.ekkoComposer || {}
 
   function el(tag, text = '', className = '') {
     const node = document.createElement(tag)
@@ -203,12 +206,45 @@
   }
 
   const draft = $('draft')
+  const draftHighlight = $('draftHighlight')
   const saved = vscode.getState() || {}
   const entries = saved.entries || []
+  let sendMode = normalizeSendMode ? normalizeSendMode(saved.sendMode) : 'ctrlEnter'
   let pointer = entries.length
   let scratch = ''
   let pending
   draft.value = saved.draft || ''
+
+  function syncDraftHighlight() {
+    if (!draftHighlight || !renderHighlighted) return
+    const value = draft.value
+    const trailing = value.endsWith('\n') ? value + ' ' : value
+    draftHighlight.replaceChildren(renderHighlighted(trailing, document))
+    draftHighlight.scrollTop = draft.scrollTop
+    draftHighlight.scrollLeft = draft.scrollLeft
+  }
+
+  function applySendMode(nextMode) {
+    sendMode = normalizeSendMode ? normalizeSendMode(nextMode) : 'ctrlEnter'
+    if ($('shortcutHint') && shortcutFooter) $('shortcutHint').textContent = shortcutFooter(sendMode)
+    if ($('shortcutToggle')) $('shortcutToggle').textContent = sendMode === 'ctrlEnter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
+    $('go').title = sendMode === 'ctrlEnter' ? '发送 (Ctrl+Enter)' : '发送 (Enter)'
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
+  }
+
+  if ($('shortcutToggle')) {
+    $('shortcutToggle').onclick = () => {
+      applySendMode(sendMode === 'ctrlEnter' ? 'enter' : 'ctrlEnter')
+      draft.focus()
+    }
+  }
+  draft.onscroll = () => {
+    if (!draftHighlight) return
+    draftHighlight.scrollTop = draft.scrollTop
+    draftHighlight.scrollLeft = draft.scrollLeft
+  }
+  applySendMode(sendMode)
+  syncDraftHighlight()
 
   const panel = $('panel')
   let editing
@@ -330,8 +366,9 @@
       if (!Object.hasOwn(clients, cli)) return showError('请选择 codex、claude 或 gemini')
       return settings(null, cli, rest, command)
     }
-    const agent = room.agents.find(a => a.name === arg.replace(/^@/, ''))
-    if (!agent || rest) return showError('请指定一个会话，例如 ' + op + ' @Reed')
+    const active = selectableAgents ? selectableAgents(room.agents, op) : room.agents
+    const agent = active.find(a => a.name === arg.replace(/^@/, ''))
+    if (!agent || rest) return showError('请指定一个可操作的会话，例如 ' + op + ' @Reed')
     if (op === '/release' && agent.state !== 'manual') return showError('该终端未被手动接管')
     commandAction(op, agent, command)
   }
@@ -348,8 +385,8 @@
   }
 
   function agentChoices(op, prefix, command) {
-    const options = room.agents
-      .filter(a => (op !== '/release' || a.state === 'manual') && a.name.toLowerCase().startsWith(prefix.toLowerCase()))
+    const pool = selectableAgents ? selectableAgents(room.agents, op, prefix) : room.agents
+    const options = pool
       .map(a => ['@' + a.name, commands[op], () => commandAction(op, a, command)])
     showChoices(options)
     if (!options.length && !prefix) showError('暂无可操作的会话')
@@ -415,8 +452,8 @@
     if (room && target) return agentChoices(target[1], target[2], text)
     const token = mentionAtCaret()
     if (!token || !room) return showChoices([])
-    const options = room.agents
-      .filter(agent => agent.name.toLowerCase().startsWith(token.slice(1).toLowerCase()))
+    const pool = selectableAgents ? selectableAgents(room.agents, '@', token.slice(1)) : room.agents
+    const options = pool
       .map(agent => ['@' + agent.name, clients[agent.cli] + ' · ' + states[agent.state], () => insertMention(agent.name)])
     showChoices(options)
   }
@@ -432,13 +469,16 @@
       if (token[0] !== '@' || !room?.agents.some(agent => agent.name === name)) return '请核对收件人'
       names.add(name)
     }
-    return names.size ? '定向 · ' + names.size + ' 位' : '广播 · 会打断工作中的收件人'
+    if (names.size) return '定向 · ' + names.size + ' 位'
+    const activeCount = selectableAgents ? selectableAgents(room?.agents, '@').length : (room?.agents.length || 0)
+    return activeCount ? '广播 · 会打断工作中的收件人' : '仅记录 · 当前无在线成员'
   }
 
   function updateInput() {
     $('go').disabled = !room || !draft.value.trim() || !!pending
     $('hint').textContent = deliveryHint(draft.value)
-    vscode.setState({ ...vscode.getState(), draft: draft.value, entries })
+    syncDraftHighlight()
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
   }
 
   function remember(text) {
@@ -492,18 +532,22 @@
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) complete()
   }
   draft.onkeydown = event => {
-    if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
-    if (choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
+    if (event.isComposing || event.keyCode === 229) return
+    const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+    if (plain && choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
       event.preventDefault()
       if (event.key === 'Escape') showChoices([])
       else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') highlight(choice + (event.key === 'ArrowUp' ? -1 : 1))
       else if (!event.repeat) choices[choice][2]()
       return
     }
-    if (event.key === 'Enter') {
+    const action = resolveSendKey ? resolveSendKey(event, sendMode) : (plain && event.key === 'Enter' ? 'send' : 'other')
+    if (action === 'send') {
       event.preventDefault()
       if (!event.repeat) send()
-    } else recall(event)
+      return
+    }
+    if (plain && action === 'other') recall(event)
   }
 
   window.addEventListener('message', ({ data }) => {
