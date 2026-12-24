@@ -31,7 +31,7 @@ function routePost(post, members = [], claims = [], options = {}) {
   const body = post.body || ''
   const kind = post.kind || 'chat'
   const topic = (post.topic || '').trim()
-  const activeMembers = members.filter(a => a.state !== 'closing')
+  const activeMembers = members.filter(a => a.state !== 'closing' && a.state !== 'close_failed')
   const eligible = activeMembers.filter(a => a.id !== sender.id)
 
   // Explicit @ mentions always validate first, even when zero agents are online.

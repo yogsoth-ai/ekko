@@ -33,7 +33,8 @@ class Room {
   }
   describe(a) {
     const {id,name,icon,cli,model,effort,fullAccess} = a
-    return {id,name,icon,cli,model,effort,fullAccess,state:a.peer?.driver.state || 'starting',detail:a.peer?.detail}
+    return {id,name,icon,cli,model,effort,fullAccess,state:a.peer?.session?.closeFailed ? 'close_failed' : a.peer?.driver.state || 'starting',
+      detail:a.peer?.session?.closeFailed ? '4 秒内未确认退出，请重试或强制结束' : a.peer?.detail}
   }
   members() {
     return Array.from(this.agents.values(), a=>this.describe(a))
@@ -196,6 +197,13 @@ class Room {
         const claim = this.claims.complete(sender, req.claimId ?? req.taskKey, req)
         this.changed()
         return {claim}
+      }
+      case 'retryClose': case 'forceClose': {
+        if (!human) throw Error('仅限项目用户')
+        const session=this.agents.get(req.id)?.peer?.session
+        if (!session?.closeFailed) throw Error('会话未处于关闭失败状态')
+        session.retryClose(req.type==='forceClose')
+        return {ok:true}
       }
       case 'edit': case 'term': case 'release': case 'close': break
       default: throw Error('未知操作')
