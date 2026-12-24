@@ -202,8 +202,16 @@ class Driver {
       this.changed()
     })
   }
+  startDeadline() {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
+    this.timer.unref()
+  }
   submit(p, verify=false) {
     if (this.cli==='gemini' || verify) {
+      // A slow interrupt must not consume the time to observe the pasted text.
+      // Only the transition to paste extends the deadline, never a redraw.
+      this.startDeadline()
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)
@@ -216,8 +224,7 @@ class Driver {
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
-    this.timer.unref()
+    this.startDeadline()
     try {
       if (this.frame==='idle') this.submit(p)
       else {
