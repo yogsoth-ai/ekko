@@ -93,3 +93,31 @@ test('requestId deduplicates lost-ACK retries and rejects payload conflicts', t 
     outPath: 'out/a.json',
   }), /already claimed/)
 })
+
+test('owner offline moves claim to suspect and only one peer acquires inspect lock', t => {
+  const { claims } = openProject(t)
+  const lyra = { id: 'lyra-1', name: 'Lyra' }
+  const vesper = { id: 'vesper-1', name: 'Vesper' }
+  const initial = claims.claim(vale, 'export-job', { pid: 9001, outPath: 'out/export.json' })
+
+  const affected = claims.markOwnerOffline(vale.id, 'pty_exit')
+  assert.equal(affected.length, 1)
+  assert.equal(affected[0].state, 'suspect')
+  assert.equal(affected[0].reason, 'pty_exit')
+  // Direct re-claim must remain blocked while suspect
+  assert.throws(() => claims.claim(reed, 'export-job', { expectedVersion: initial.version }), /already claimed/)
+
+  // Three peers race to inspect: only first wins
+  const locked = claims.acquireInspect(reed, initial.claimId, { requestId: 'ins-1' })
+  assert.equal(locked.state, 'inspecting')
+  assert.equal(locked.inspectorId, reed.id)
+  assert.deepEqual(claims.acquireInspect(reed, initial.claimId, { requestId: 'ins-1' }), locked)
+  assert.throws(() => claims.acquireInspect(lyra, initial.claimId), /already being inspected by Reed/)
+  assert.throws(() => claims.acquireInspect(vesper, initial.claimId), /already being inspected by Reed/)
+
+  // If inspector also disconnects, lock falls back to suspect so another peer can inspect
+  claims.markOwnerOffline(reed.id, 'inspector_exit')
+  const recovered = claims.acquireInspect(lyra, initial.claimId)
+  assert.equal(recovered.state, 'inspecting')
+  assert.equal(recovered.inspectorId, lyra.id)
+})

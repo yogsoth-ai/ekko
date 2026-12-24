@@ -185,6 +185,120 @@ class Claims {
     }
   }
 
+  markSuspect(idOrTaskKey, reason = 'owner_offline') {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = this.get(idOrTaskKey)
+      if (!existing) throw Error('unknown claim')
+      if (existing.state === 'done' || existing.state === 'open') {
+        this.db.exec('COMMIT')
+        return existing
+      }
+      if (existing.state === 'active') {
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET state = 'suspect', reason = ?, inspector_id = '', inspector_name = '',
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE id = ? AND state = 'active'
+        `).run(String(reason || 'owner_offline'), existing.claimId)
+      }
+      const updated = this.get(existing.claimId)
+      this.db.exec('COMMIT')
+      return updated
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  markOwnerOffline(ownerId, reason = 'session_closed') {
+    if (!ownerId) return []
+    const text = String(reason || 'session_closed')
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const activeIds = this.db.prepare(
+        'SELECT id FROM channel_claims WHERE owner_id = ? AND state = ?'
+      ).all(ownerId, 'active').map(r => r.id)
+      const inspectIds = this.db.prepare(
+        'SELECT id FROM channel_claims WHERE inspector_id = ? AND state = ?'
+      ).all(ownerId, 'inspecting').map(r => r.id)
+      if (activeIds.length) {
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET state = 'suspect', reason = ?, inspector_id = '', inspector_name = '',
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE owner_id = ? AND state = 'active'
+        `).run(text, ownerId)
+      }
+      if (inspectIds.length) {
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET state = 'suspect', reason = ?, inspector_id = '', inspector_name = '',
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE inspector_id = ? AND state = 'inspecting'
+        `).run('inspector_offline:' + text, ownerId)
+      }
+      const changed = [...new Set([...activeIds, ...inspectIds])].map(id => this.get(id))
+      this.db.exec('COMMIT')
+      return changed
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  acquireInspect(actor, idOrTaskKey, options = {}) {
+    if (!actor?.id || !actor?.name) throw Error('invalid inspector actor')
+    const requestId = options.requestId ? String(options.requestId).trim() : ''
+    const digest = requestId
+      ? digestPayload({ op: 'inspect', target: idOrTaskKey })
+      : ''
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      if (requestId) {
+        const prior = this.db.prepare(
+          'SELECT digest, result_json FROM channel_claim_requests WHERE actor_id = ? AND request_id = ?'
+        ).get(actor.id, requestId)
+        if (prior) {
+          if (prior.digest !== digest) throw Error('requestId conflict: payload mismatch')
+          this.db.exec('COMMIT')
+          return JSON.parse(prior.result_json)
+        }
+      }
+      const existing = this.get(idOrTaskKey)
+      if (!existing) throw Error('unknown claim')
+      if (existing.state === 'inspecting') {
+        if (existing.inspectorId === actor.id) {
+          this.db.exec('COMMIT')
+          return existing
+        }
+        throw Error('claim already being inspected by ' + existing.inspectorName)
+      }
+      if (existing.state !== 'suspect') {
+        throw Error('claim is not suspect: ' + existing.state)
+      }
+      const res = this.db.prepare(`
+        UPDATE channel_claims
+        SET state = 'inspecting', inspector_id = ?, inspector_name = ?,
+            updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+        WHERE id = ? AND state = 'suspect'
+      `).run(actor.id, actor.name, existing.claimId)
+      if (res.changes !== 1) throw Error('inspect lock contention')
+      const updated = this.get(existing.claimId)
+      if (requestId) {
+        this.db.prepare(
+          'INSERT INTO channel_claim_requests(actor_id, request_id, digest, result_json) VALUES (?, ?, ?, ?)'
+        ).run(actor.id, requestId, digest, JSON.stringify(updated))
+      }
+      this.db.exec('COMMIT')
+      return updated
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   close() {
     if (this.ownsDb) this.db.close()
   }
