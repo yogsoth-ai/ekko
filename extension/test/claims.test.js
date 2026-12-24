@@ -63,3 +63,33 @@ test('claims persist across database reopen and stay isolated per project', t =>
     reopened.close()
   }
 })
+
+test('requestId deduplicates lost-ACK retries and rejects payload conflicts', t => {
+  const { claims } = openProject(t)
+  const first = claims.claim(vale, 'task-dedup', {
+    topic: 'export',
+    requestId: 'req-100',
+    outPath: 'out/a.json',
+  })
+  const replay = claims.claim(vale, 'task-dedup', {
+    topic: 'export',
+    requestId: 'req-100',
+    outPath: 'out/a.json',
+  })
+  assert.deepEqual(replay, first)
+  assert.throws(() => claims.claim(vale, 'task-other', {
+    topic: 'export',
+    requestId: 'req-100',
+    outPath: 'out/a.json',
+  }), /requestId conflict/)
+  assert.throws(() => claims.claim(vale, 'task-dedup', {
+    topic: 'export',
+    requestId: 'req-100',
+    outPath: 'out/different.json',
+  }), /requestId conflict/)
+  assert.throws(() => claims.claim(reed, 'task-dedup', {
+    topic: 'export',
+    requestId: 'req-100',
+    outPath: 'out/a.json',
+  }), /already claimed/)
+})

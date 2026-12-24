@@ -121,10 +121,25 @@ class Claims {
     const jobId = options.jobId ? String(options.jobId) : ''
     const outPath = options.outPath ? String(options.outPath) : ''
     const idempotent = options.idempotent ? 1 : 0
+    const requestId = options.requestId ? String(options.requestId).trim() : ''
+    const digest = requestId
+      ? digestPayload({ op: 'claim', taskKey: key, expectedVersion, scope, topic, msgId, pid, jobId, outPath, idempotent })
+      : ''
 
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      if (requestId) {
+        const prior = this.db.prepare(
+          'SELECT digest, result_json FROM channel_claim_requests WHERE actor_id = ? AND request_id = ?'
+        ).get(actor.id, requestId)
+        if (prior) {
+          if (prior.digest !== digest) throw Error('requestId conflict: payload mismatch')
+          this.db.exec('COMMIT')
+          return JSON.parse(prior.result_json)
+        }
+      }
       const existing = this.db.prepare('SELECT * FROM channel_claims WHERE task_key = ?').get(key)
+      let result
       if (!existing) {
         if (expectedVersion !== 0) throw Error('version mismatch: expected ' + expectedVersion + ', actual 0')
         const attemptId = randomBytes(12).toString('hex')
@@ -134,30 +149,34 @@ class Claims {
             owner_id, owner_name, state, pid, job_id, out_path, idempotent
           ) VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, 'active', ?, ?, ?, ?)
         `).run(key, scope, topic, msgId, attemptId, actor.id, actor.name, pid, jobId, outPath, idempotent)
-        const result = this.get(Number(id))
-        this.db.exec('COMMIT')
-        return result
+        result = this.get(Number(id))
+      } else {
+        if (existing.state !== 'open') {
+          throw Error('task already claimed: ' + key + ' (' + existing.state + ' by ' + existing.owner_name + ')')
+        }
+        if (existing.version !== expectedVersion) {
+          throw Error('version mismatch: expected ' + expectedVersion + ', actual ' + existing.version)
+        }
+        const nextVersion = existing.version + 1
+        const nextEpoch = existing.epoch + 1
+        const attemptId = randomBytes(12).toString('hex')
+        this.db.prepare(`
+          UPDATE channel_claims
+          SET scope = ?, topic = ?, msg_id = ?, version = ?, epoch = ?, attempt_id = ?,
+              owner_id = ?, owner_name = ?, state = 'active',
+              inspector_id = '', inspector_name = '',
+              pid = ?, job_id = ?, out_path = ?, idempotent = ?,
+              output_committed = 0, reason = '',
+              updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
+          WHERE id = ? AND version = ?
+        `).run(scope, topic, msgId, nextVersion, nextEpoch, attemptId, actor.id, actor.name, pid, jobId, outPath, idempotent, existing.id, expectedVersion)
+        result = this.get(existing.id)
       }
-      if (existing.state !== 'open') {
-        throw Error('task already claimed: ' + key + ' (' + existing.state + ' by ' + existing.owner_name + ')')
+      if (requestId) {
+        this.db.prepare(
+          'INSERT INTO channel_claim_requests(actor_id, request_id, digest, result_json) VALUES (?, ?, ?, ?)'
+        ).run(actor.id, requestId, digest, JSON.stringify(result))
       }
-      if (existing.version !== expectedVersion) {
-        throw Error('version mismatch: expected ' + expectedVersion + ', actual ' + existing.version)
-      }
-      const nextVersion = existing.version + 1
-      const nextEpoch = existing.epoch + 1
-      const attemptId = randomBytes(12).toString('hex')
-      this.db.prepare(`
-        UPDATE channel_claims
-        SET scope = ?, topic = ?, msg_id = ?, version = ?, epoch = ?, attempt_id = ?,
-            owner_id = ?, owner_name = ?, state = 'active',
-            inspector_id = '', inspector_name = '',
-            pid = ?, job_id = ?, out_path = ?, idempotent = ?,
-            output_committed = 0, reason = '',
-            updated_at = strftime('%Y/%m/%d %H:%M:%S','now','localtime')
-        WHERE id = ? AND version = ?
-      `).run(scope, topic, msgId, nextVersion, nextEpoch, attemptId, actor.id, actor.name, pid, jobId, outPath, idempotent, existing.id, expectedVersion)
-      const result = this.get(existing.id)
       this.db.exec('COMMIT')
       return result
     } catch (error) {
