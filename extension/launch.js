@@ -1,6 +1,5 @@
 'use strict'
-const fs = require('node:fs')
-const path = require('node:path')
+const { resolveCli, resolveNode } = require('./platform')
 const icons = Object.keys(require('@vscode/codicons/dist/metadata.json')).filter(n=>n!=='blank' && /^[a-z0-9-]+$/.test(n))
 const clients = ['codex','claude','gemini']
 const entry = {
@@ -9,16 +8,10 @@ const entry = {
   gemini: '@google/gemini-cli/bundle/gemini.js'
 }
 
-function executable(cli, searchPath = process.env.PATH) {
+function executable(cli, searchPath = process.env.PATH, opts = {}) {
   if (!clients.includes(cli)) throw Error('未知客户端')
-  const dirs = searchPath.split(path.delimiter).map(d=>d.replace(/^"|"$/g,'')).filter(d=>path.isAbsolute(d))
-  const file = name => dirs.map(dir=>path.join(dir,name)).find(p=>fs.statSync(p,{throwIfNoEntry:false})?.isFile())
-  const bin = file(cli+'.exe')
-  if (bin) return {file:bin,prefix:[]}
-  const script = file('node_modules/'+entry[cli])
-  if (script?.endsWith('.exe')) return {file:script,prefix:[]}
-  const node = file('node.exe')
-  if (node && script) return {file:node,prefix:[script]}
+  const found = resolveCli(cli, entry, searchPath, opts)
+  if (found) return found
   throw Error('未找到 '+cli+'，请安装官方 CLI 并重启 VS Code')
 }
 
@@ -41,9 +34,8 @@ function launch({cli,model='',prompt=''},source='USER Pthahnix') {
     (prompt?'[Ekko · '+source+'] '+prompt:'Check members and wait for a task.'))
   return {args,model:model||'default',effort:cli==='gemini'?'auto':'high'}
 }
-function nodePath() {
-  const node=process.env.PATH.split(path.delimiter).map(p=>p.replace(/^"|"$/g,'')).filter(p=>path.isAbsolute(p))
-    .map(p=>path.join(p,'node.exe')).find(p=>fs.statSync(p,{throwIfNoEntry:false})?.isFile())
+function nodePath(searchPath = process.env.PATH, opts = {}) {
+  const node = resolveNode(searchPath, opts)
   if(!node) throw Error('请安装 Node.js 24+ 并重启 VS Code')
   return node
 }
