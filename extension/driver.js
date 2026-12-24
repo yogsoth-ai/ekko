@@ -57,6 +57,8 @@ function composer(cli, text) {
   const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*[▀─]{3,}/
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
+  // A newer prompt below the box makes a historical echo ambiguous.
+  if (cli==='claude' && lines.slice(end+1).some(line=>/^\s*❯/.test(line))) return
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
   const rows = lines.slice(0,end)
   const start = cli==='claude' ? claudeStart(rows) : rows.findLastIndex((line,i)=>geminiPrompt(lines,i,end))
