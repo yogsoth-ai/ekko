@@ -40,11 +40,12 @@ class Session extends EventEmitter {
       if (message.exitCode !== undefined) this.finish(this.failure || (message.exitCode?'CLI 退出码 '+message.exitCode:''))
       if (message.data) {
         const chunk = message.data
+        const inputEpoch=this.driver.inputEpoch
         const seq=this.revision=(this.revision||0)+1
         this.screen.write(chunk,()=>{
           if(this.done) return
           this.emit('data',chunk)
-          if(this.revision!==seq) return
+          if(this.revision!==seq || this.driver.inputEpoch!==inputEpoch) return
           const buffer=this.screen.buffer.active
           const lines=[]
           for(let i=0;i<this.screen.rows;i++) lines.push(buffer.getLine(buffer.baseY+i)?.translateToString(true)||'')

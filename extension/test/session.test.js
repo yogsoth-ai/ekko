@@ -54,7 +54,15 @@ test('two displays can drive one real TTY, human typing wins, and exit removes t
   const receipts=[]
   p.driver.deliver('A','ignore-me',s=>receipts.push(s))
   assert.deepEqual(receipts,['failed'])
+  // The prompt is already in xterm's write queue before the human hands back.
+  const write=p.screen.write.bind(p.screen)
+  let delayed
+  p.screen.write=(chunk,done)=>write(chunk,()=>{delayed=done})
+  p.worker.emit('message',{data:'\x1b[2J\x1b[H› Ask Codex to do anything\r'})
+  await until(()=>delayed)
+  p.screen.write=write
   p.driver.release()
+  delayed()
   assert.equal(p.driver.state,'input_guard')
   // Ask the isolated fixture for a new prompt after handback.
   p.write('\x15')

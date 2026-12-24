@@ -100,6 +100,7 @@ class Driver {
     this.frame = 'starting'
     this.manual = false
     this.guard = null
+    this.inputEpoch = 0
     this.ended = false
   }
   get state() {
@@ -140,6 +141,7 @@ class Driver {
   }
   input(data) {
     if (!data || this.ended) return
+    this.inputEpoch++
     const submit = data==='\r' && this.hasDraft && !this.pasting
     this.hasDraft=false
     for (const mark of data.matchAll(/\x1b\[20([01])~/g)) this.pasting=mark[1]==='0'
@@ -173,6 +175,7 @@ class Driver {
   release() {
     if (this.ended || (!this.manual && !this.guard)) return
     this.manual = false
+    this.inputEpoch++
     this.guard = 'release'
     this.hasDraft = false
     this.frame = 'blocked'
