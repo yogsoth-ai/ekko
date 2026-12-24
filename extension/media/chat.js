@@ -65,6 +65,19 @@
     $('confirm').showModal()
   }
 
+  function confirmCloseAll(command = '') {
+    $('confirmTitle').textContent = '批量关闭会话'
+    $('confirmText').textContent = '将关闭所有可关闭的会话，手动接管或输入保护中的终端将保留。频道记录会保留。'
+    $('proceed').textContent = '批量关闭'
+    $('confirm').querySelector('form').onsubmit = event => {
+      event.preventDefault()
+      $('confirm').close()
+      consume(command)
+      post({ type: 'closeAll' })
+    }
+    $('confirm').showModal()
+  }
+
   $('back').onclick = () => $('confirm').close()
   const launchMode = cli => cli === 'claude' ? '最高权限 · bypass' : '最高权限 · YOLO'
 
@@ -255,6 +268,34 @@
   let scratch = ''
   let pending
   draft.value = saved.draft || ''
+  let draftVersion = 0
+  let lastDraftText = draft.value
+  let useHostSendKey = Boolean(saved.useHostSendKey)
+  let composerReadyMounted = false
+  let lastComposerState = ''
+
+  function isComposerReady() {
+    return Boolean(room && document.activeElement === draft && !choices.length && !composing && !pending && !document.querySelector('dialog[open]'))
+  }
+
+  function syncComposerState(force = false) {
+    if (draft.value !== lastDraftText) {
+      draftVersion += 1
+      lastDraftText = draft.value
+    }
+    if (!composerReadyMounted) return
+    const ready = isComposerReady()
+    const key = ready + '|' + useHostSendKey + '|' + draftVersion
+    if (!force && key === lastComposerState) return
+    lastComposerState = key
+    post({ type: 'composerState', ready, useHostSendKey, version: draftVersion })
+  }
+
+  function requestEditDraft(command = '') {
+    consume(command)
+    syncComposerState()
+    post({ type: 'editDraft', text: draft.value, version: draftVersion, selectionStart: draft.selectionStart, selectionEnd: draft.selectionEnd })
+  }
 
   function syncDraftHighlight() {
     if (!draftHighlight || !renderHighlighted) return
@@ -291,7 +332,8 @@
     if ($('shortcutHint') && shortcutFooter) $('shortcutHint').textContent = shortcutFooter(sendMode)
     if ($('shortcutToggle')) $('shortcutToggle').textContent = sendMode === 'ctrlEnter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
     $('go').title = sendMode === 'ctrlEnter' ? '发送 (Ctrl+Enter)' : '发送 (Enter)'
-    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode, useHostSendKey })
+    syncComposerState()
   }
 
   if ($('shortcutToggle')) {
@@ -305,6 +347,11 @@
     draftHighlight.scrollTop = draft.scrollTop
     draftHighlight.scrollLeft = draft.scrollLeft
   }
+  draft.addEventListener('focus', () => syncComposerState())
+  draft.addEventListener('blur', () => syncComposerState())
+  $('confirm').addEventListener('close', () => syncComposerState())
+  if ($('exportChannel')) $('exportChannel').onclick = () => post({ type: 'export' })
+  if ($('editDraft')) $('editDraft').onclick = () => requestEditDraft()
   applySendMode(sendMode)
   syncDraftHighlight()
 
@@ -411,7 +458,7 @@
   }
   $('icon').onfocus = () => $('icon').select()
   $('cli').onchange = showOptions
-  panel.onclose = () => { submitted = null }
+  panel.onclose = () => { submitted = null; syncComposerState() }
 
   function updateSettings() {
     if (!panel.open) return
@@ -426,7 +473,7 @@
 
   const commands = {
     '/new': '启动会话', '/close': '关闭会话', '/edit': '名称和图标',
-    '/term': '打开原终端', '/release': '交还终端',
+    '/term': '打开原终端', '/release': '交还终端', '/export': '导出频道记录', '/draft': '原生编辑器起草',
   }
 
   function consume(command) {
@@ -454,6 +501,19 @@
       if (!Object.hasOwn(clients, cli)) return showError('请选择 codex、claude 或 gemini')
       return settings(null, cli, rest, command)
     }
+    if (op === '/export') {
+      if (arg || rest) return showError('/export 不需要额外参数')
+      consume(command)
+      return post({ type: 'export' })
+    }
+    if (op === '/draft') {
+      if (arg || rest) return showError('/draft 不需要额外参数')
+      return requestEditDraft(command)
+    }
+    if (op === '/close' && arg === '--all') {
+      if (rest) return showError('/close --all 不需要额外参数')
+      return confirmCloseAll(command)
+    }
     const active = selectableAgents ? selectableAgents(room.agents, op) : room.agents
     const agent = active.find(a => a.name === arg.replace(/^@/, ''))
     if (!agent || rest) return showError('请指定一个可操作的会话，例如 ' + op + ' @Reed')
@@ -467,6 +527,8 @@
       .map(([op, help]) => [op, help, () => {
         showChoices([])
         if (op === '/new') return settings(null, 'codex', '', command)
+        if (op === '/export') { consume(command); return post({ type: 'export' }) }
+        if (op === '/draft') return requestEditDraft(command)
         agentChoices(op, '', command)
       }])
     showChoices(options)
@@ -478,6 +540,9 @@
     const pool = selectableAgents ? selectableAgents(room.agents, op, prefix) : room.agents
     const options = pool
       .map(a => ['@' + a.name, commands[op], () => commandAction(op, a, command)])
+    if (op === '/close' && '--all'.startsWith(String(prefix || '').toLowerCase())) {
+      options.push(['--all', '批量关闭（保留受保护终端）', () => confirmCloseAll(command)])
+    }
     showChoices(options)
     openPickerContext = options.length ? { kind: 'agent', op, prefix, command } : null
     if (!options.length && !prefix && !silent) showError('暂无可操作的会话')
@@ -518,6 +583,7 @@
       picker.append(item)
     })
     if (choices.length) highlight(0)
+    syncComposerState()
   }
 
   function mentionAtCaret() {
@@ -602,7 +668,8 @@
     $('go').disabled = !room || !draft.value.trim() || !!pending
     $('hint').textContent = deliveryHint(draft.value)
     syncDraftHighlight()
-    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode })
+    vscode.setState({ ...vscode.getState(), draft: draft.value, entries, sendMode, useHostSendKey })
+    syncComposerState()
   }
 
   function remember(text) {
@@ -689,7 +756,9 @@
       else if (!event.repeat) choices[choice][2]()
       return
     }
-    const action = resolveSendKey ? resolveSendKey(event, sendMode) : (plain && event.key === 'Enter' ? 'send' : 'other')
+    const action = useHostSendKey && event.key === 'Enter'
+      ? (!event.ctrlKey && !event.metaKey && !event.altKey ? 'newline' : 'ignore')
+      : (resolveSendKey ? resolveSendKey(event, sendMode) : (plain && event.key === 'Enter' ? 'send' : 'other'))
     if (action === 'send') {
       event.preventDefault()
       if (!event.repeat) send()
@@ -861,9 +930,10 @@
     window.removeEventListener('beforeunload', disposePalette)
   }
 
-  const onCompositionStart = () => { composing = true }
+  const onCompositionStart = () => { composing = true; syncComposerState() }
   const onCompositionEnd = () => {
     composing = false
+    syncComposerState()
     if (deferred && !paletteDisposed) {
       const ready = deferred
       deferred = null
@@ -882,6 +952,34 @@
 
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'palette') return swapStylesheet(data.key, data.revision)
+    if (data.type === 'exported') return showError('已导出到 ' + data.outPath + '（' + data.bytes + ' 字节）')
+    if (data.type === 'closedAll') {
+      const closed = (data.closed || []).length
+      const skipped = (data.skipped || []).map(x => x.name).filter(Boolean)
+      const failed = (data.failed || []).length
+      const parts = ['已关闭 ' + closed + ' 个会话']
+      if (skipped.length) parts.push('保留受保护会话：' + skipped.join('、'))
+      if (failed) parts.push(failed + ' 个关闭失败')
+      return showError(parts.join(' · '))
+    }
+    if (data.type === 'sendDraft') {
+      if (isComposerReady() && data.version === draftVersion) send()
+      return
+    }
+    if (data.type === 'editDraft') {
+      if (isComposerReady() && data.version === draftVersion) requestEditDraft()
+      return
+    }
+    if (data.type === 'restoreDraft') {
+      if (data.version !== draftVersion || typeof data.text !== 'string') return
+      draft.value = data.text
+      const start = Math.max(0, Math.min(data.text.length, Number(data.selectionStart) || 0))
+      const end = Math.max(start, Math.min(data.text.length, Number(data.selectionEnd ?? start) || start))
+      draft.focus()
+      draft.setSelectionRange(start, end)
+      updateInput()
+      return
+    }
     if (data.type === 'history') return mergeMessages(data.messages, true)
     if (data.type === 'error') {
       older.disabled = false
@@ -925,5 +1023,8 @@
     mergeMessages(room.messages)
   })
 
+  globalThis.EkkoDiscordian?.mount({ rows, post, attachmentBase: document.body.dataset.attachmentBase || '' })
+  composerReadyMounted = true
   post({ type: 'ready' })
+  syncComposerState(true)
 })()
