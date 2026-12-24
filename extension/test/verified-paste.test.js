@@ -97,6 +97,15 @@ test('a confirmation above a matching Claude composer stops the pending Enter', 
   assert.deepEqual(statuses, ['interrupting', 'failed'])
 })
 
+test('a tall Claude paste cannot push the approval above it past the screen check', t => {
+  const body = Array.from({length:14}, (_,i)=>'line '+i).join('\n')
+  const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed', body)
+  paint('Permission required\nEnter to confirm\n' + composer(expected))
+  paint(composer(expected))
+  assert.equal(writes.length, 2)
+  assert.deepEqual(statuses, ['interrupting', 'failed'])
+})
+
 test('approval words quoted by the sender in the verified message do not block Enter', t => {
   const { paint, expected, writes } = interrupted(t, 'PEER Reed', 'Explain the text Enter to confirm')
   paint(composer(expected))

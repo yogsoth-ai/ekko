@@ -162,10 +162,11 @@ class Driver {
       } else if (p.phase==='paste') {
         // Ignore approval words inside our own paste, but never submit through
         // a prompt above the composer. The footer is checked by composer().
-        if (this.cli==='claude' && modal) {
+        if (this.cli==='claude') {
           const lines = text.trimEnd().split(/\r?\n/)
           const start = lines.findLastIndex(line=>/^\s*❯/.test(line))
-          if (start < 0 || approval.test(lines.slice(0,start).slice(-12).join('\n')))
+          // A wrapped paste can occupy the entire tail used by classify().
+          if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
             return this.cancel('输入框需要确认')
         }
         if (matchesDraft(this.cli,text,p.text)) {
