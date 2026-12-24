@@ -21,17 +21,9 @@ function fixture(dir) {
   mkdirSync(attachments, { recursive: true })
   writeFileSync(join(attachments, '图 1.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
-  const chat = readFileSync(join(root, 'media/chat.js'), 'utf8')
-  const mount = 'EkkoDiscordian.mount({ rows, post, attachmentBase: ' + JSON.stringify(url(attachments)) + ' })'
-  writeFileSync(join(dir, 'fixture.js'), chat.replace("post({ type: 'ready' })", mount + "\n  post({ type: 'ready' })"))
   const html = render({ cspSource: "'self'", asWebviewUri: uri => url(uri.path) },
-    { path: root.replaceAll('\\', '/'), with: changes => changes })
+    { path: root.replaceAll('\\', '/'), with: changes => changes }, { attachmentBase: url(attachments) })
     .replace(/^.*(?:node_modules|media\/native\.js).*$/gm, '')
-
-    .replace('</head>', '<link rel="stylesheet" href="' + media('discordian.css') + '"></head>')
-    .replace(/(<script nonce="[^"]+" src=")[^"]+\/media\/chat.js("><\/script>)/, (_, start, end) =>
-      [media('quick-switcher.js'), media('message-polish.js'), url(join(dir, 'fixture.js'))]
-        .map(src => start + src + end).join('\n'))
   writeFileSync(join(dir, 'index.html'), html)
   return url(join(dir, 'index.html'))
 }
@@ -91,7 +83,7 @@ async function openPage(t, errors) {
   for (const domain of ['Page', 'Runtime', 'Log']) await call(domain + '.enable')
   await call('Page.addScriptToEvaluateOnNewDocument', { source: [
     'window.sent = []; window.violations = []; window.$ = s => document.querySelector(s)',
-    'window.acquireVsCodeApi = () => ({postMessage: m => sent.push(m), getState: () => ({}), setState() {}})',
+    'window.acquireVsCodeApi = () => ({postMessage: m => m.type !== "composerState" && sent.push(m), getState: () => ({}), setState() {}})',
     'addEventListener("securitypolicyviolation", e => violations.push(e.violatedDirective))',
   ].join('\n') })
   await call('Page.navigate', { url: fixture(dir) })

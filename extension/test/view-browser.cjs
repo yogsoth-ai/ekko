@@ -71,7 +71,8 @@ async function page(t) {
   await call('Page.enable')
   await call('Page.addScriptToEvaluateOnNewDocument', { source: [
     'window.sent = []; window.errors = [];',
-    'window.acquireVsCodeApi = () => ({ postMessage: m => sent.push(m), getState: () => window.saved, setState: s => window.saved = s });',
+    'window.composerStates = [];',
+    'window.acquireVsCodeApi = () => ({ postMessage: m => (m.type === "composerState" ? composerStates : sent).push(m), getState: () => window.saved, setState: s => window.saved = s });',
     'window.addEventListener("error", e => errors.push(e.message));',
     'window.addEventListener("securitypolicyviolation", e => errors.push(e.violatedDirective));',
     'window.findElement = selector => document.querySelector(selector);',
@@ -132,6 +133,7 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     JSON.stringify({ key, cancelable: true, bubbles: true, ...options }) + '))')
   assert.deepEqual(await run('errors'), [])
   assert.deepEqual(await run('sent.splice(0)'), [{ type: 'ready' }])
+  assert.deepEqual(await run('composerStates[0]'), {type:'composerState',ready:false,useHostSendKey:false,version:0})
   await host(room)
   await t.test('shows frozen names, literal text and receipts for every recipient', async () => {
     assert.equal(await run('document.querySelectorAll("article").length'), 2)
