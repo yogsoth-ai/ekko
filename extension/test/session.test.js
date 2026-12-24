@@ -12,7 +12,8 @@ async function until(check) {
 
 test('xterm keyboard and version responses do not take over an unattended CLI',()=>{
   const keys=[]
-  const session={driver:{input:data=>keys.push(data)}}
+  const {TerminalReplies}=require('../terminal-replies')
+  const session={replies:new TerminalReplies(data=>keys.push(data))}
   const reply='\x1bP>|xterm.js(6.1.0-beta.337)\x1b\\'
   for(const data of [reply,'\x1b[?0u','\x1b[?31u','\x1b[?0u'+reply]){
     Session.prototype.input.call(session,data)
@@ -20,7 +21,7 @@ test('xterm keyboard and version responses do not take over an unattended CLI',(
   assert.deepEqual(keys,[])
   const typed=['\x1b[97;5u',reply+'x','\x1b[200~'+reply+'\x1b[201~','a']
   for(const data of typed)Session.prototype.input.call(session,data)
-  assert.deepEqual(keys,typed)
+  assert.deepEqual(keys,[typed[0],'x',typed[2],typed[3]])
 })
 
 test('two displays can drive one real TTY, human typing wins, and exit removes the session', {skip:process.platform!=='win32',timeout:18000},async t=>{
