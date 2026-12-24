@@ -52,6 +52,10 @@ function parseIdOrTask(value) {
 }
 async function run(args, env=process.env) {
   const [type, ...rest]=args
+  if (type==='confirm-turn') {
+    if (rest.length) throw Error('confirm-turn takes no arguments')
+    return request({type},env)
+  }
   if (['members','icons'].includes(type)) return request({type},env)
   if (type==='history'||type==='receipts') return request({type,before:rest.length?Number(rest[0]):undefined},env)
   if (type==='say') return request(parseSay(rest),env)
@@ -148,7 +152,7 @@ async function run(args, env=process.env) {
     }
     return request(req,env)
   }
-  throw Error('Expected members, history, icons, say, claims, claim, inspect, reconcile, complete, new, edit or close')
+  throw Error('Expected members, history, icons, say, confirm-turn, claims, claim, inspect, reconcile, complete, new, edit or close')
 }
 if(require.main===module) run(process.argv.slice(2)).then(result=>console.log(JSON.stringify(result))).catch(error=>{
   console.error('ekko:',error.message)
