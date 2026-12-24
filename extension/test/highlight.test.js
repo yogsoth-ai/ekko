@@ -153,3 +153,31 @@ test('escapes, identifiers, unfinished drafts and long punctuation stay literal'
     assert.equal(classes(frag)['hl-italic'], undefined)
   }
 })
+
+test('GFM tables skip escaped and inline code pipes', () => {
+  const source = 'A | B\n:--- | ---:\n**x** | `a|b` \\| y\n\nx | y'
+  const frag = renderHighlighted(source, fakeDocument())
+  assert.equal(frag.textContent, source)
+  const found = classes(frag)
+  assert.deepEqual(found['hl-table'], ['|', '|', '|'])
+  assert.deepEqual(found['hl-raw'], ['`a|b`'])
+  assert.deepEqual(found['hl-bold'], ['**x**'])
+})
+
+test('quoted fences stop at a matching close or the end of the quote', () => {
+  const source = '> ~~~js\n> const s = "**literal**"\n> ~~~\n> ```python\n> def f():\n**tail**'
+  const frag = renderHighlighted(source, fakeDocument())
+  assert.equal(frag.textContent, source)
+  const found = classes(frag)
+  assert.deepEqual(found['hl-keyword'], ['const', 'def'])
+  assert.deepEqual(found['hl-bold'], ['**tail**'])
+})
+
+test('every prefix of mixed Markdown drafts round-trips, including surrogate pairs', () => {
+  const doc = fakeDocument()
+  const source = '> 2. [ ] **_A_** \\` ``hi`` <x@y.z>\r\n~~~go\nfunc f() {} // 漢字\n~~~\r[𠮷](<x>)\n'
+  for (let i = 0; i <= source.length; i++) {
+    const draft = source.slice(0, i)
+    assert.equal(renderHighlighted(draft, doc).textContent, draft)
+  }
+})

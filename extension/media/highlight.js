@@ -67,17 +67,23 @@ function parseFencedBlocks(source) {
 
   for (const line of lines) {
     const raw = line.replace(/[\r\n]+$/, '')
+    const prefix = raw.match(/^(?: {0,3}>[ \t]?)+/)?.[0] || ''
+    const depth = prefix.split('>').length - 1
+    if (open && depth < open.depth) {
+      flushCode()
+      open = null
+    }
     if (!open) {
-      const match = raw.match(FENCE_OPEN)
+      const match = raw.slice(prefix.length).match(FENCE_OPEN)
       if (match && (match[2][0] !== '`' || !match[3].includes('`'))) {
         flushText()
-        open = { char: match[2][0], len: match[2].length, lang: normalizeLang(match[3]) }
+        open = { depth, char: match[2][0], len: match[2].length, lang: normalizeLang(match[3]) }
         segments.push({ type: 'fence-open', lang: open.lang, text: line })
         continue
       }
       textLines.push(line)
     } else {
-      const close = raw.match(/^( {0,3})(`{3,}|~{3,})[ \t]*$/)
+      const close = (depth === open.depth ? raw.slice(prefix.length) : raw).match(/^( {0,3})(`{3,}|~{3,})[ \t]*$/)
       if (close && close[2][0] === open.char && close[2].length >= open.len) {
         flushCode()
         segments.push({ type: 'fence-close', lang: open.lang, text: line })
@@ -146,7 +152,7 @@ function span(parent, doc, kind, text) {
 
 // Pair matching runs before creating nodes. Unmatched delimiters in a
 // partially typed draft remain ordinary text. Backticks take precedence.
-function appendInline(parent, doc, text, prose) {
+function appendInline(parent, doc, text, prose, table = false) {
   const ticks = new Map()
   const pairs = new Map()
   for (const match of text.matchAll(/`+/g)) {
@@ -156,7 +162,7 @@ function appendInline(parent, doc, text, prose) {
   }
   const marks = []
   const stack = []
-  const pattern = /\\[\\`*_~!\[\]<>|]|`+|!?\[(?:\\.|[^\]\\[])*\](?:\((?:\\.|[^()\\]|\([^()]*\))*\)|\[[^\]]*\])|<(?:https?:\/\/|mailto:)[^<>\s]+>|<[\w.+-]+@[\w.-]+>|https?:\/\/[^\s<>]+|[*]+|_+|~+/gi
+  const pattern = /\\[\\`*_~!\[\]<>|]|`+|!?\[(?:\\.|[^\]\\[])*\](?:\((?:\\.|[^()\\]|\([^()]*\))*\)|\[[^\]]*\])|<(?:https?:\/\/|mailto:)[^<>\s]+>|<[\w.+-]+@[\w.-]+>|https?:\/\/[^\s<>]+|[*]+|_+|~+|\|/gi
   for (let match; (match = pattern.exec(text));) {
     const start = match.index
     const marker = match[0]
@@ -170,6 +176,10 @@ function appendInline(parent, doc, text, prose) {
       continue
     }
     const end = pattern.lastIndex
+    if (marker === '|') {
+      if (table) marks.push({ start, end, kind: 'table' })
+      continue
+    }
     if (!/^[*_~]/.test(marker)) {
       marks.push({ start, end, kind: 'link' })
       continue
@@ -222,6 +232,7 @@ function appendInline(parent, doc, text, prose) {
 
 function appendMarkdown(fragment, doc, text, prose) {
   const lines = linesOf(text)
+  let inTable = false
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     let body = line.replace(/[\r\n]+$/, '')
@@ -234,13 +245,17 @@ function appendMarkdown(fragment, doc, text, prose) {
       body = body.slice(quote[0].length)
     }
     const next = lines[i + 1]?.trimEnd()
+    const separator = next?.includes('|') && /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$/.test(next.trim())
+    inTable = body.includes('|') && (inTable || separator)
     if (body.trim() && next && /^ {0,3}(?:=+|-+)$/.test(next) && !quote && !/^ {0,3}(?:[-+*]|\d+[.)])\s/.test(body)) {
       const heading = span(target, doc, 'heading')
       appendInline(heading, doc, body, prose)
       heading.appendChild(doc.createTextNode(ending + lines[++i]))
       continue
     }
-    if (/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(body)) {
+    if (inTable) {
+      appendInline(target, doc, body, prose, true)
+    } else if (/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(body)) {
       span(target, doc, 'rule', body)
     } else if (/^ {0,3}\[[^\]]+\]:[ \t]*\S/.test(body)) {
       span(target, doc, 'link', body)
