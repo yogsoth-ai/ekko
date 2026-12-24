@@ -69,3 +69,37 @@ test('ekko CLI round-trips claims, inspect, reconcile and scoped routing over na
   const done = await run(['complete', String(claim.claimId), '--epoch', '2', '--summary', 'finished'], envL)
   assert.equal(done.claim.state, 'done')
 })
+
+test('ekko CLI close --all closes unprotected peers and skips manual terminals', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ekko-cli-closeall-'))
+  fs.mkdirSync(path.join(root, 'channel'))
+  fs.writeFileSync(path.join(root, 'channel', 'ekko.db'), '')
+  const peers = []
+  const room = new Room(root, (a, env, changed, exit) => {
+    const writes = []
+    const driver = new Driver(a.cli, (data, done) => { writes.push(data); done?.() }, changed)
+    driver.screen('idle')
+    const peer = { driver, writes, env, exit, rename() {}, show() {}, close() { driver.end(); exit() }, dispose() { driver.end() } }
+    peers.push(peer)
+    return peer
+  })
+  const server = await listen(room)
+  t.after(() => {
+    server.close()
+    room.dispose()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  room.dispatch('human', { type: 'new', cli: 'codex', name: 'Lead' })
+  room.dispatch('human', { type: 'new', cli: 'claude', name: 'Guarded' })
+  room.dispatch('human', { type: 'new', cli: 'gemini', name: 'IdlePeer' })
+  peers[1].driver.input('human draft')
+  const envLead = { ...peers[0].env, EKKO_PIPE: server.pipe }
+
+  await assert.rejects(() => run(['close', '--all', 'Guarded'], envLead), /no extra arguments/)
+  const result = await run(['close', '--all'], envLead)
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.closed.map(x => x.name), ['IdlePeer', 'Lead'])
+  assert.deepEqual(result.skipped.map(x => x.name), ['Guarded'])
+  assert.deepEqual(room.members().map(m => m.name), ['Guarded'])
+})

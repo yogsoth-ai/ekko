@@ -135,6 +135,10 @@ async function run(args, env=process.env) {
     }
     return request(req,env)
   }
+  if (type==='close' && rest.includes('--all')) {
+    if (rest.length !== 1) throw Error('close --all takes no extra arguments')
+    return request({type:'close',all:true},env)
+  }
   if (type==='edit'||type==='close') {
     const [name,...opts]=rest
     const {members}=await request({type:'members'},env)

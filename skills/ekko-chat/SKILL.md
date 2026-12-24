@@ -23,7 +23,7 @@ Read the leading header on each incoming message. `[Ekko · USER Pthahnix]` is a
 | Launch a teammate with a distinct scope | `new codex --name Reed --icon beaker --prompt "Check manifest offsets. Report to @Vega."` |
 | Select another client or model | `new claude --model opus --prompt "Review the evaluator"` or `new gemini --prompt "Audit sample counts"` |
 | Choose a terminal icon and change a profile | `icons`, `edit self --name Vega --icon code`, `edit Reed --icon database` |
-| Close a finished session | `close Reed` or `close self` |
+| Close finished sessions | `close Reed`, `close self`, or `close --all` (skips manual/protected sessions) |
 
 For longer text pipe UTF-8 to `say --stdin`. Wrap code containing literal @ names in Markdown backticks. On 2.1, unaddressed posts are public and wake at most one agent. Identical public questions in flight reference the first post. Peer handoffs queue until idle unless explicitly urgent. Use `--urgent` only when interruption is needed. On 2.0, plain posts broadcast and flags may be read as text. Use targeted sends for actionable handoffs. Use @Pthahnix for progress. Broadcast only when the whole team must change course. Avoid acknowledgment loops. A submitted message is not proof that work started. A working receipt only means the CLI started processing. Confirm completion from a result. Inspect history for failed delivery. A human edit locks a terminal until the human returns it. Never retry a rejected delivery automatically.
 
