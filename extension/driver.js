@@ -117,12 +117,12 @@ class Driver {
     this.frame = 'blocked'
     // Keep only the last delivery stage. Never expose terminal text in the roster.
     const stages = {
-      interrupt: '等待打断超时，未粘贴消息',
+      interrupt: '打断后未粘贴消息，请检查终端',
       paste: '未确认完整粘贴，未发送回车',
       writing: '终端写入未确认，请检查后再操作',
       submitted: '已发送回车，未确认开始，请先查看终端',
     }
-    this.blockedReason = stages[pending.phase]
+    this.blockedReason = reason === '输入框需要确认' ? '终端正在等待确认，请检查终端' : stages[pending.phase]
     if (pending.phase !== 'submitted') pending.notify('failed',reason)
     this.changed()
   }

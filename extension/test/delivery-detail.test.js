@@ -50,3 +50,14 @@ test('manual input clears the previous failure before control is returned', t =>
   driver.release()
   assert.doesNotMatch(driver.detail, /未发送回车/)
 })
+
+test('a real confirmation during interruption is not reported as a timeout', () => {
+  const writes = []
+  const driver = new Driver('claude', data => writes.push(data), () => {})
+  driver.screen('busy')
+  driver.deliver('PEER Reed', 'test', () => {})
+  driver.screen('blocked', 'Permission required\nEnter to confirm')
+  assert.match(driver.detail, /等待确认/)
+  assert.doesNotMatch(driver.detail, /超时/)
+  assert.deepEqual(writes, ['\x1b'])
+})
