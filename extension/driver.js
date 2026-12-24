@@ -107,6 +107,8 @@ class Driver {
   input(data) {
     if (!data || this.ended) return
     this.manual = true
+    // A quick release must not paste or interrupt using the pre-input screen.
+    this.frame = 'blocked'
     if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
     const pending = this.clear()
     this.write(data)
@@ -143,7 +145,7 @@ class Driver {
           // Claude may paint an empty row before it restores the interrupted input.
           if(this.cli==='claude' && this.lastTask && !p.cleared) {
             this.settle=setTimeout(()=>{
-              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p,true)
+              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p)
             },120)
             this.settle.unref()
           } else this.submit(p)
@@ -158,6 +160,14 @@ class Driver {
           }
         }
       } else if (p.phase==='paste') {
+        // Ignore approval words inside our own paste, but never submit through
+        // a prompt above the composer. The footer is checked by composer().
+        if (this.cli==='claude' && modal) {
+          const lines = text.trimEnd().split(/\r?\n/)
+          const start = lines.findLastIndex(line=>/^\s*❯/.test(line))
+          if (start < 0 || approval.test(lines.slice(0,start).slice(-12).join('\n')))
+            return this.cancel('输入框需要确认')
+        }
         if (matchesDraft(this.cli,text,p.text)) {
           if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
@@ -170,7 +180,11 @@ class Driver {
         } else {
           clearTimeout(this.enter)
           this.enter = null
-          if (modal || (frame==='blocked' && composer(this.cli,text))) this.cancel('无法确认粘贴内容')
+          // A repaint can expose only the beginning of our paste. Wait for
+          // the whole composer before sending Enter, keeping the original deadline.
+          const draft = frame==='blocked' && composer(this.cli,text)
+          const partial = this.cli==='claude' && draft && compact(p.text).startsWith(compact(draft))
+          if (!partial && (modal || draft)) this.cancel('无法确认粘贴内容')
         }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
@@ -190,8 +204,9 @@ class Driver {
       this.changed()
     })
   }
-  submit(p, verify=false) {
-    if (this.cli==='gemini' || verify) {
+  submit(p) {
+    // Both CLIs can consume an inline Enter before the pasted text is ready.
+    if (this.cli==='gemini' || this.cli==='claude') {
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)
