@@ -91,3 +91,56 @@ test('closing and blocked owners are skipped cleanly when routing public questio
   assert.deepEqual(decision.targets.map(t => t.name), ['Meridien'])
   assert.equal(decision.reason, 'single_available')
 })
+
+test('SoftQueue avoids Esc on busy peer and delivers at turn boundary', () => {
+  const { Driver } = require('../driver')
+  const { SoftQueue } = require('../routing')
+  const writes = []
+  const receipts = []
+  const queue = new SoftQueue()
+  const driver = new Driver('codex', (data, ack) => { writes.push(data); ack?.() }, () => queue.sync('m', driver))
+  driver.screen('busy')
+
+  queue.deliver('m', driver, 'PEER Noctelle', 'plan v1', (s, r) => receipts.push([1, s, r]), 'soft')
+  queue.deliver('m', driver, 'PEER Lyra', 'plan v2', (s, r) => receipts.push([2, s, r]), 'soft')
+
+  assert.equal(writes.filter(w => w === '\x1b').length, 0)
+  assert.equal(writes.length, 0)
+  assert.equal(queue.size('m'), 2)
+  assert.deepEqual(receipts, [
+    [1, 'queued', '等待当前回合结束'],
+    [2, 'queued', '等待当前回合结束'],
+  ])
+
+  // Returning to idle flushes first message with zero Esc
+  driver.screen('idle')
+  assert.equal(writes.filter(w => w === '\x1b').length, 0)
+  assert.equal(writes.length, 1)
+  assert.match(writes[0], /plan v1/)
+  assert.equal(queue.size('m'), 1)
+
+  driver.screen('busy')
+  driver.screen('idle')
+  assert.equal(writes.length, 2)
+  assert.match(writes[1], /plan v2/)
+  assert.equal(queue.size('m'), 0)
+})
+
+test('SoftQueue fails queued messages on manual takeover without replaying on release', () => {
+  const { Driver } = require('../driver')
+  const { SoftQueue } = require('../routing')
+  const writes = []
+  const receipts = []
+  const queue = new SoftQueue()
+  const driver = new Driver('codex', (data, ack) => { writes.push(data); ack?.() }, () => queue.sync('m', driver))
+  driver.screen('busy')
+
+  queue.deliver('m', driver, 'PEER Reed', 'follow up', (s, r) => receipts.push([s, r]), 'soft')
+  driver.input('human draft')
+  assert.equal(queue.size('m'), 0)
+  assert.deepEqual(receipts.at(-1), ['failed', '手动接管'])
+
+  driver.release()
+  driver.screen('idle')
+  assert.deepEqual(writes, ['human draft'])
+})

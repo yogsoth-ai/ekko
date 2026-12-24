@@ -149,4 +149,60 @@ function routePost(post, members = [], claims = [], options = {}) {
   }
 }
 
-module.exports = { routePost, normalizeInput }
+class SoftQueue {
+  constructor() {
+    this.pending = new Map()
+  }
+
+  size(agentId) {
+    return this.pending.get(agentId)?.length || 0
+  }
+
+  deliver(agentId, driver, source, body, notify, wakeTier = 'soft') {
+    if (wakeTier === 'passive') return
+    if (wakeTier === 'urgent') return driver.deliver(source, body, notify)
+
+    const state = driver.state
+    if (state === 'manual') return notify('failed', '手动接管')
+    if (state === 'closing') return notify('failed', '会话已退出')
+    if (state === 'blocked' || state === 'starting') return notify('failed', '会话尚未就绪')
+
+    const queue = this.pending.get(agentId)
+    if (state === 'idle' && (!queue || queue.length === 0)) {
+      return driver.deliver(source, body, notify)
+    }
+    const list = queue || []
+    list.push({ source, body, notify })
+    this.pending.set(agentId, list)
+    notify('queued', '等待当前回合结束')
+  }
+
+  sync(agentId, driver) {
+    const list = this.pending.get(agentId)
+    if (!list || !list.length) return
+    const state = driver.state
+    if (state === 'manual') return this.failAll(agentId, '手动接管')
+    if (state === 'closing') return this.failAll(agentId, '会话已退出')
+    if (state !== 'idle') return
+    const next = list.shift()
+    if (!list.length) this.pending.delete(agentId)
+    try { driver.deliver(next.source, next.body, next.notify) }
+    catch (error) { next.notify('failed', error.message) }
+  }
+
+  failAll(agentId, reason) {
+    const list = this.pending.get(agentId)
+    if (!list) return
+    this.pending.delete(agentId)
+    for (const item of list) {
+      try { item.notify('failed', reason) }
+      catch {}
+    }
+  }
+
+  clear() {
+    for (const agentId of [...this.pending.keys()]) this.failAll(agentId, '项目已关闭')
+  }
+}
+
+module.exports = { routePost, normalizeInput, SoftQueue }
