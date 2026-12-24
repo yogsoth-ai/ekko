@@ -192,3 +192,53 @@ test('Go v1 messages interleave with new posts for the user only, including afte
   }
   assert.deepEqual(open(t, root).page().map(m => m.body), ['@Reader old', '@Reed private', 'later'])
 })
+
+test('public posts are readable by peers while legacy and targeted DMs stay isolated', t => {
+  const root = project()
+  // Seed a pre-migration v2 table without visibility columns to verify zero retroactive leak
+  const legacyDb = new DatabaseSync(join(root, 'channel', 'ekko.db'))
+  try {
+    legacyDb.exec(`
+      PRAGMA application_id = 0x454b4b4f;
+      PRAGMA user_version = 1;
+      CREATE TABLE agents (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        seen INTEGER NOT NULL DEFAULT 0, batch TEXT NOT NULL DEFAULT '', snapshot INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE messages (
+        id INTEGER PRIMARY KEY, author TEXT NOT NULL, stamp TEXT NOT NULL, body TEXT NOT NULL,
+        receipt TEXT NOT NULL UNIQUE, digest TEXT NOT NULL
+      );
+      CREATE TABLE mentions (target TEXT, msg INTEGER, PRIMARY KEY(target, msg));
+      CREATE TABLE channel_messages (
+        id INTEGER PRIMARY KEY, legacy INTEGER UNIQUE,
+        stamp TEXT NOT NULL DEFAULT '2026/12/23 21:10:40',
+        sender TEXT, author TEXT, icon TEXT, body TEXT
+      );
+      CREATE TABLE channel_deliveries (
+        message INTEGER NOT NULL, target TEXT NOT NULL, name TEXT NOT NULL, icon TEXT NOT NULL,
+        status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', PRIMARY KEY (message, target)
+      );
+      INSERT INTO channel_messages(id, sender, author, icon, body) VALUES (1, 'a', 'Vega', 'star-full', '@Pthahnix private legacy');
+      INSERT INTO channel_deliveries(message, target, name, icon, status) VALUES (1, 'human', 'Pthahnix', '', 'delivered');
+    `)
+  } finally {
+    legacyDb.close()
+  }
+
+  const history = open(t, root)
+  const dmId = history.append(vega, '@Reed secret handoff', [reed])
+  const pubId = history.append(owner, 'public architecture note', [], { visibility: 'public', topic: 'arch', kind: 'notice' })
+  const newcomer = { id: 'newcomer-1', name: 'Newcomer', icon: 'code' }
+
+  // Third party lin and newcomer must NEVER see legacy #1 or targeted dmId, but DO see pubId
+  assert.deepEqual(history.page(lin.id).map(m => m.id), [pubId])
+  assert.deepEqual(history.page(newcomer.id).map(m => m.id), [pubId])
+  assert.equal(history.page(newcomer.id)[0].visibility, 'public')
+  assert.equal(history.page(newcomer.id)[0].topic, 'arch')
+  assert.equal(history.page(newcomer.id)[0].kind, 'notice')
+  assert.deepEqual(history.page(newcomer.id)[0].deliveries, [])
+  // Human sees all three; Reed sees dmId and pubId
+  assert.deepEqual(history.page(owner.id).map(m => m.id), [1, dmId, pubId])
+  assert.deepEqual(history.page(reed.id).map(m => m.id), [dmId, pubId])
+})

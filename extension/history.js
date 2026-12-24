@@ -1,5 +1,6 @@
 'use strict'
 
+const { createHash } = require('node:crypto')
 const { statSync } = require('node:fs')
 const { join } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -21,6 +22,14 @@ function recipients(body, senderId, agents) {
   return targets.size ? [...targets.values()] : agents.filter(agent => agent.id !== senderId)
 }
 
+function normalizeInput(body) {
+  return String(body || '').replace(/\r\n/g, '\n').trim().replace(/\s+/gu, ' ')
+}
+
+function inputDigest(body) {
+  return createHash('sha256').update(normalizeInput(body)).digest('hex')
+}
+
 // Empty ekko-init marker files must also open in the Go CLI (internal/chat/database.go).
 const goSchema = `
   PRAGMA application_id = 0x454b4b4f;
@@ -39,6 +48,16 @@ const goSchema = `
   );
 `
 
+const extraColumns = [
+  ['visibility', "TEXT NOT NULL DEFAULT 'targeted'"],
+  ['topic', "TEXT NOT NULL DEFAULT ''"],
+  ['kind', "TEXT NOT NULL DEFAULT 'chat'"],
+  ['request_id', "TEXT NOT NULL DEFAULT ''"],
+  ['version', "TEXT NOT NULL DEFAULT ''"],
+  ['input_digest', "TEXT NOT NULL DEFAULT ''"],
+  ['ref_message', 'INTEGER'],
+]
+
 class History {
   constructor(root) {
     const file = join(root, 'channel', 'ekko.db')
@@ -56,6 +75,13 @@ class History {
           id INTEGER PRIMARY KEY, legacy INTEGER UNIQUE,
           stamp TEXT NOT NULL DEFAULT (strftime('%Y/%m/%d %H:%M:%S','now','localtime')),
           sender TEXT, author TEXT, icon TEXT, body TEXT,
+          visibility TEXT NOT NULL DEFAULT 'targeted',
+          topic TEXT NOT NULL DEFAULT '',
+          kind TEXT NOT NULL DEFAULT 'chat',
+          request_id TEXT NOT NULL DEFAULT '',
+          version TEXT NOT NULL DEFAULT '',
+          input_digest TEXT NOT NULL DEFAULT '',
+          ref_message INTEGER,
           CHECK (legacy IS NOT NULL OR
             (sender IS NOT NULL AND author IS NOT NULL AND icon IS NOT NULL AND body IS NOT NULL))
         );
@@ -65,6 +91,12 @@ class History {
           status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
           PRIMARY KEY (message, target)
         );
+      `)
+      const existingCols = new Set(db.prepare('PRAGMA table_info(channel_messages)').all().map(c => c.name))
+      for (const [col, def] of extraColumns) {
+        if (!existingCols.has(col)) db.exec(`ALTER TABLE channel_messages ADD COLUMN ${col} ${def}`)
+      }
+      db.exec(`
         COMMIT;
         PRAGMA journal_mode = WAL;
       `)
@@ -84,13 +116,23 @@ class History {
     `)
   }
 
-  append(author, body, targets) {
+  append(author, body, targets, options = {}) {
+    const visibility = options.visibility === 'public' ? 'public' : 'targeted'
+    const topic = options.topic ? String(options.topic).trim() : ''
+    const kind = options.kind ? String(options.kind).trim() : 'chat'
+    const requestId = options.requestId ? String(options.requestId).trim() : ''
+    const version = options.version ? String(options.version).trim() : ''
+    const digest = options.inputDigest || inputDigest(body)
+    const refMessage = options.refMessage ?? null
+
     this.db.exec('BEGIN IMMEDIATE')
     try {
       this.indexLegacy()
       const { lastInsertRowid: id } = this.db.prepare(`
-        INSERT INTO channel_messages(sender, author, icon, body) VALUES (?,?,?,?)
-      `).run(author.id, author.name, author.icon, body)
+        INSERT INTO channel_messages(
+          sender, author, icon, body, visibility, topic, kind, request_id, version, input_digest, ref_message
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      `).run(author.id, author.name, author.icon, body, visibility, topic, kind, requestId, version, digest, refMessage)
       const insert = this.db.prepare(`
         INSERT INTO channel_deliveries(message, target, name, icon, status) VALUES (?,?,?,?,?)
       `)
@@ -98,7 +140,7 @@ class History {
         insert.run(id, target.id, target.name, target.icon, target.id === owner.id ? 'delivered' : 'pending')
       }
       this.db.exec('COMMIT')
-      return id
+      return Number(id)
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error
@@ -114,18 +156,26 @@ class History {
   page(viewerId = owner.id, before = Number.MAX_SAFE_INTEGER, limit = 60) {
     if (viewerId === owner.id) this.indexLegacy()
     const rows = this.db.prepare(`
-      SELECT id, stamp, author, icon, body, legacy FROM channel_messages
-      WHERE id < ? AND (? = 'human' OR sender = ? OR EXISTS (
-        SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
-      ))
+      SELECT id, stamp, author, icon, body, legacy, visibility, topic, kind, ref_message
+      FROM channel_messages
+      WHERE id < ? AND (
+        ? = 'human' OR visibility = 'public' OR sender = ? OR EXISTS (
+          SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
+        )
+      )
       ORDER BY id DESC LIMIT ?
     `).all(before, viewerId, viewerId, viewerId, limit).reverse()
     const deliveries = this.db.prepare(`
       SELECT name, status, reason FROM channel_deliveries WHERE message=? ORDER BY rowid
     `)
-    return rows.map(({ legacy, ...row }) => {
+    return rows.map(({ legacy, visibility, topic, kind, ref_message, ...row }) => {
       if (legacy !== null) return this.legacyMessage(row.id, legacy)
-      return { ...row, deliveries: deliveries.all(row.id).map(d => ({ ...d })) }
+      const item = { ...row, deliveries: deliveries.all(row.id).map(d => ({ ...d })) }
+      if (visibility && visibility !== 'targeted') item.visibility = visibility
+      if (topic) item.topic = topic
+      if (kind && kind !== 'chat') item.kind = kind
+      if (ref_message !== null && ref_message !== undefined) item.refMessage = ref_message
+      return item
     })
   }
 
@@ -146,4 +196,4 @@ class History {
   }
 }
 
-module.exports = { History, recipients }
+module.exports = { History, recipients, normalizeInput, inputDigest }
