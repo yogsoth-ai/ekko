@@ -142,3 +142,24 @@ test('approval words quoted by the sender in the verified message do not block E
   paint(composer(expected))
   assert.deepEqual(writes.slice(2), ['\r'])
 })
+
+test('Claude gets a full verification window after a slow cancellation', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const writes = []
+  const statuses = []
+  const driver = new Driver('claude', (data, ack) => {
+    writes.push(data)
+    ack?.()
+  }, () => {}, { initialTask: 'prior request' })
+  driver.screen('busy')
+  driver.deliver('PEER Reed', 'check', status => statuses.push(status))
+  t.mock.timers.tick(4800)
+  driver.screen('idle', composer(''))
+  t.mock.timers.tick(125)
+  assert.equal(writes.length, 2)
+  t.mock.timers.tick(150)
+  driver.screen('blocked', composer('[Ekko · PEER Reed] check'))
+  driver.screen('busy')
+  assert.deepEqual(writes.slice(2), ['\r'])
+  assert.deepEqual(statuses, ['interrupting', 'submitted', 'working'])
+})

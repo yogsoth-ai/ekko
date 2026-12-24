@@ -229,9 +229,21 @@ class Driver {
       this.changed()
     })
   }
+  startDeadline(p) {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(()=>{
+      if (this.pending!==p) return
+      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
+      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
+      this.cancel('终端响应超时')
+    },this.timeout)
+    this.timer.unref()
+  }
   submit(p) {
     // Both CLIs can consume an inline Enter before the pasted text is ready.
     if (this.cli==='gemini' || this.cli==='claude') {
+      // Only a new paste gets a fresh deadline. Redraws never extend it.
+      this.startDeadline(p)
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)
@@ -244,13 +256,7 @@ class Driver {
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>{
-      if (this.pending!==p) return
-      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
-      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
-      this.cancel('终端响应超时')
-    },this.timeout)
-    this.timer.unref()
+    this.startDeadline(p)
     try {
       if (this.frame==='idle') this.submit(p)
       else {
