@@ -6,9 +6,7 @@ const {Terminal} = require('@xterm/headless')
 const {SerializeAddon} = require('@xterm/addon-serialize')
 const {Driver,classify,interrupt} = require('./driver')
 
-// VS Code's xterm may answer CLI capability probes before its tab is visible.
-// Match only complete replies. A key or paste in the same chunk must still take over.
-const terminalReplies = /^(?:\x1b(?:\[(?:[IO]|\??\d+;\d+R|[?>][\d;]+c|\?\d+u)|P>\|xterm\.js\([\w.+-]+\)\x1b\\))+$/
+const {TerminalReplies} = require('./terminal-replies')
 
 class Session extends EventEmitter {
   constructor(cli, {file,args,cwd,env,initialTask}, changed) {
@@ -19,6 +17,7 @@ class Session extends EventEmitter {
     this.screen.loadAddon(this.serial)
     this.writeId=0
     this.driver=new Driver(cli,(data,ack)=>this.write(data,ack),changed,{initialTask})
+    this.replies=new TerminalReplies(data=>this.driver.input(data))
     this.screen.onData(d=>this.write(d))
     this.worker=fork(path.join(__dirname,'pty-worker.js'),[],{
       execPath:process.versions.electron ? require('./launch').nodePath() : process.execPath,
@@ -73,8 +72,7 @@ class Session extends EventEmitter {
   }
   input(data) {
     if (this.closing || this.done || typeof data!=='string') return
-    if (terminalReplies.test(data)) return
-    this.driver.input(data)
+    this.replies.push(data)
   }
   resize(cols,rows) {
     if (this.done || !Number.isInteger(cols) || !Number.isInteger(rows)) return
@@ -109,6 +107,7 @@ class Session extends EventEmitter {
     this.receipt=null
     clearTimeout(this.timer)
     this.driver.end()
+    this.replies.dispose()
     this.screen.dispose()
     if (this.worker.connected) this.worker.disconnect()
     this.emit('exit',reason)
