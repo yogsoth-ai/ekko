@@ -73,7 +73,7 @@ test('PNG-only clipboard inserts the quoted path and empty paste does nothing', 
   const agent={cli:'codex',peer:{session,view:{restore(){}}}}
   const room={root,history:new EventEmitter(),member:()=>agent}
   const panel={onDidDispose(){},webview:{onDidReceiveMessage(){},postMessage:m=>messages.push(m)}}
-  const {handle}=attachPanel({},panel,room)
+  const {handle}=attachPanel({window:{},workspace:{},extensions:{}},panel,room)
   const {paste,sent}=webview()
   paste('draft')
   await handle(sent[0])

@@ -27,7 +27,7 @@ function fixture(dir) {
   const html = render({ cspSource: "'self'", asWebviewUri: uri => url(uri.path) },
     { path: root.replaceAll('\\', '/'), with: changes => changes })
     .replace(/^.*(?:node_modules|media\/native\.js).*$/gm, '')
-    .replace("style-src-elem 'self' 'unsafe-inline'", "img-src 'self'")
+
     .replace('</head>', '<link rel="stylesheet" href="' + media('discordian.css') + '"></head>')
     .replace(/(<script nonce="[^"]+" src=")[^"]+\/media\/chat.js("><\/script>)/, (_, start, end) =>
       [media('quick-switcher.js'), media('message-polish.js'), url(join(dir, 'fixture.js'))]
