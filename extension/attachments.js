@@ -6,17 +6,20 @@ const path=require('node:path')
 const fs=require('node:fs')
 const {execFile}=require('node:child_process')
 const {promisify}=require('node:util')
+const {isWindows,pathApi,clipboardMode}=require('./platform')
 
-function fileText(files) {
+function fileText(files, opts={}) {
+  const p=pathApi(opts.platform)
   return files.map(file=>{
-    if(typeof file!=='string' || !path.win32.isAbsolute(file) || /["\x00-\x1f\x7f-\x9f]/.test(file)) throw Error('文件路径无效')
+    if(typeof file!=='string' || !p.isAbsolute(file) || /["\x00-\x1f\x7f-\x9f]/.test(file)) throw Error('文件路径无效')
     return '"'+file+'"'
   }).join(' ')
 }
-function dropPaths(list) {
+function dropPaths(list, opts={}) {
   if(!Array.isArray(list) || !list.length) throw Error('未收到文件路径')
-  const files=list.map(s=>/^file:/i.test(s)?fileURLToPath(s,{windows:true}):s)
-  fileText(files)
+  const windows=isWindows(opts.platform)
+  const files=list.map(s=>/^file:/i.test(s)?fileURLToPath(s,{windows}):s)
+  fileText(files,opts)
   return files
 }
 const maxBytes=16*1024*1024
@@ -36,7 +39,10 @@ function storeImage(root,b64) {
   return filename
 }
 
-async function clipboard(root) {
+async function clipboard(root, opts={}) {
+  if(clipboardMode(opts)!=='windows-powershell') {
+    throw Error('远端或非 Windows 环境不支持服务端读剪贴板，请直接粘贴 PNG 图片')
+  }
   const program=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
   const script=[
     '$ErrorActionPreference="Stop"',
