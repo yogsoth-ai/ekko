@@ -128,6 +128,20 @@ class History {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       this.indexLegacy()
+      if (requestId) {
+        const prior = this.db.prepare(`
+          SELECT id, body, visibility, topic, kind, version FROM channel_messages
+          WHERE sender = ? AND request_id = ?
+        `).get(author.id, requestId)
+        if (prior) {
+          if (prior.body !== body || prior.visibility !== visibility || prior.topic !== topic ||
+              prior.kind !== kind || prior.version !== version) {
+            throw new Error('requestId conflict: payload mismatch')
+          }
+          this.db.exec('COMMIT')
+          return Number(prior.id)
+        }
+      }
       const { lastInsertRowid: id } = this.db.prepare(`
         INSERT INTO channel_messages(
           sender, author, icon, body, visibility, topic, kind, request_id, version, input_digest, ref_message
@@ -145,6 +159,41 @@ class History {
       this.db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  findByRequest(senderId, requestId) {
+    if (!senderId || !requestId) return null
+    const row = this.db.prepare(`
+      SELECT id, body, visibility, topic, kind, version, ref_message
+      FROM channel_messages WHERE sender = ? AND request_id = ?
+    `).get(senderId, String(requestId).trim())
+    return row ? { ...row } : null
+  }
+
+  findReusable({ visibility = 'public', topic = '', version = '', body = '', digest = '', viewerId = owner.id } = {}) {
+    const scope = visibility === 'public' ? 'public' : 'targeted'
+    const normTopic = String(topic || '').trim()
+    const normVersion = String(version || '').trim()
+    const keyDigest = digest || inputDigest(body)
+    if (!normVersion || !keyDigest) return null
+    const row = this.db.prepare(`
+      SELECT id, stamp, sender, author, topic, version, visibility
+      FROM channel_messages
+      WHERE legacy IS NULL
+        AND visibility = ?
+        AND topic = ?
+        AND version = ?
+        AND input_digest = ?
+        AND kind IN ('question', 'lookup')
+        AND ref_message IS NULL
+        AND (
+          ? = 'human' OR visibility = 'public' OR sender = ? OR EXISTS (
+            SELECT 1 FROM channel_deliveries WHERE message = channel_messages.id AND target = ?
+          )
+        )
+      ORDER BY id DESC LIMIT 1
+    `).get(scope, normTopic, normVersion, keyDigest, viewerId, viewerId, viewerId)
+    return row ? { ...row } : null
   }
 
   update(id, targetId, status, reason = '') {

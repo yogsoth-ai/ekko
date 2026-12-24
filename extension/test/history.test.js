@@ -242,3 +242,64 @@ test('public posts are readable by peers while legacy and targeted DMs stay isol
   assert.deepEqual(history.page(owner.id).map(m => m.id), [1, dmId, pubId])
   assert.deepEqual(history.page(reed.id).map(m => m.id), [dmId, pubId])
 })
+
+test('requestId deduplicates retries and findReusable enforces scope and version boundaries', t => {
+  const history = open(t)
+  const firstId = history.append(owner, 'Check   schema\nversion', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  })
+  // Lost ACK retry with same requestId returns exact same ID without adding a duplicate row
+  const retryId = history.append(owner, 'Check   schema\nversion', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  })
+  assert.equal(retryId, firstId)
+  assert.equal(history.page().length, 1)
+  // Reusing requestId with altered payload must throw
+  assert.throws(() => history.append(owner, 'Different question', [vega], {
+    visibility: 'public',
+    topic: 'schema',
+    kind: 'question',
+    version: '2d4dff7',
+    requestId: 'msg-req-1',
+  }), /requestId conflict/)
+
+  // Exact match (whitespace-normalized) within same visibility + topic + version reuses firstId
+  const reused = history.findReusable({
+    visibility: 'public',
+    topic: 'schema',
+    version: '2d4dff7',
+    body: 'Check schema version',
+    viewerId: reed.id,
+  })
+  assert.equal(reused?.id, firstId)
+
+  // Different version or different topic or different visibility scope must NOT reuse
+  assert.equal(history.findReusable({
+    visibility: 'public', topic: 'schema', version: 'next-commit', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+  assert.equal(history.findReusable({
+    visibility: 'public', topic: 'other', version: '2d4dff7', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'schema', version: '2d4dff7', body: 'Check schema version', viewerId: reed.id,
+  }), null)
+
+  // Private targeted question must NEVER be reused by an unauthorized third party
+  const privId = history.append(vega, 'Secret audit query', [reed], {
+    visibility: 'targeted', topic: 'audit', kind: 'question', version: '2d4dff7',
+  })
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'audit', version: '2d4dff7', body: 'Secret audit query', viewerId: reed.id,
+  })?.id, privId)
+  assert.equal(history.findReusable({
+    visibility: 'targeted', topic: 'audit', version: '2d4dff7', body: 'Secret audit query', viewerId: lin.id,
+  }), null)
+})
