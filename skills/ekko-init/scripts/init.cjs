@@ -117,7 +117,8 @@ function initialize(root) {
 }
 
 const asset = 'ekko-win32-x64.vsix'
-const release = 'https://github.com/yogsoth-ai/ekko/releases/download/v2.0.0/'
+const version = '2.1.0'
+const release = 'https://github.com/yogsoth-ai/ekko/releases/download/v' + version + '/'
 
 async function bootstrap({ root, from }, { install, request = fetch }) {
   inspectProject(root)
@@ -215,8 +216,7 @@ async function main(args) {
   if (process.platform !== 'win32' || process.arch !== 'x64' || parseInt(process.versions.node) < 24) {
     throw new Error('Requires Windows x64 and Node.js 24+ x64')
   }
-  // Downloads stay pinned to the published release until the next release exists.
-  const expected = 'yogsoth-ai.ekko@' + (config.from ? '2.1.0' : '2.0.0')
+  const expected = 'yogsoth-ai.ekko@' + version
   const install = vscode(expected)
   for (const name of ['codex', 'claude', 'gemini']) {
     const cli = onPath(name + '.exe', name + '.cmd')

@@ -133,7 +133,7 @@ test('only the verified bytes reach the installer and failed installation leaves
 
 test('download uses the pinned release and checks status before attempting installation', async t => {
   const { root, file } = project(t)
-  const base = 'https://github.com/yogsoth-ai/ekko/releases/download/v2.0.0/'
+  const base = 'https://github.com/yogsoth-ai/ekko/releases/download/v' + require('../package.json').version + '/'
   const request = url => {
     if (url === base + 'SHA256SUMS') return new Response(entry)
     if (url === base + asset) return new Response(bytes)

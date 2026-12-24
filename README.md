@@ -4,7 +4,13 @@
 
 ## VS Code v2 · Windows x64
 
-Use desktop VS Code 1.115+ with `code.cmd` on PATH, x64 Node.js 24+ and at least one signed-in CLI. For the local build, run this from the checkout with your project open in PowerShell.
+Use desktop VS Code 1.115+ with `code.cmd` on PATH, x64 Node.js 24+ and at least one signed-in CLI. Download and extract [ekko-init.zip](https://github.com/yogsoth-ai/ekko/releases/download/v2.1.0/ekko-init.zip). In PowerShell, run the installer from the extracted folder.
+
+```powershell
+node .\ekko-init\scripts\init.cjs --root 'D:\My Project'
+```
+
+For a local build, run this from the checkout.
 
 ```powershell
 node .\skills\ekko-init\scripts\init.cjs --root 'D:\My Project' --from .\dist\v2.1.0
