@@ -54,6 +54,8 @@ test('two displays can drive one real TTY, human typing wins, and exit removes t
   p.driver.deliver('A','ignore-me',s=>receipts.push(s))
   assert.deepEqual(receipts,['failed'])
   p.driver.release()
+  // The raw data event can precede xterm's parsed prompt on a loaded machine.
+  await until(()=>p.driver.state==='idle')
   p.driver.deliver('A','ok-to-deliver',s=>receipts.push(s))
   await until(()=>first.includes('ok-to-deliver'))
   await until(()=>receipts.includes('working'))
