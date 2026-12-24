@@ -220,7 +220,12 @@ class Driver {
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
+    this.timer = setTimeout(()=>{
+      if (this.pending!==p) return
+      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
+      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
+      this.cancel('终端响应超时')
+    },this.timeout)
     this.timer.unref()
     try {
       if (this.frame==='idle') this.submit(p)
