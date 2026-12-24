@@ -62,6 +62,37 @@ for (const route of ['idle','cleared']) {
   })
 }
 
+for (const phase of ['paste', 'writing', 'submitted']) {
+  test('Claude does not retry Enter after a timeout during '+phase, t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const writes = [], receipts = []
+    let acknowledge
+    const driver = new Driver('claude', (data, ack) => {
+      writes.push(data)
+      if (ack) acknowledge = ack
+    }, () => {}, {timeout: 100})
+    driver.screen('idle')
+    driver.deliver('PEER Bram', 'verify', (status, reason) => receipts.push([status, reason]))
+    const frame = composer('[Ekko · PEER Bram] verify')
+    if (phase !== 'paste') driver.screen('blocked', frame)
+    if (phase === 'submitted') acknowledge()
+    t.mock.timers.tick(101)
+    assert.equal(driver.state, 'blocked')
+    driver.deliver('PEER Bram', 'second', status => assert.equal(status, 'failed'))
+    if (phase === 'writing') acknowledge()
+    driver.screen('blocked', frame)
+    driver.screen('busy')
+    assert.deepEqual(writes.slice(1), phase === 'paste' ? [] : ['\r'])
+    if (phase === 'submitted') assert.deepEqual(receipts, [['submitted', undefined]])
+    else {
+      assert.equal(receipts.length, 1)
+      assert.equal(receipts[0][0], 'failed')
+      assert.match(receipts[0][1], phase === 'paste' ? /粘贴/ : /写入确认/)
+    }
+    driver.end()
+  })
+}
+
 test('Claude never commits an incomplete paste on timeout', t => {
   const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed')
   paint(composer(expected.slice(0, 9)))
@@ -91,6 +122,15 @@ test('Claude waits for the rest of a Chinese paste across soft wraps', t => {
 test('a confirmation above a matching Claude composer stops the pending Enter', t => {
   const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed')
   paint(composer(expected.slice(0, 9)))
+  paint('Permission required\nEnter to confirm\n' + composer(expected))
+  paint(composer(expected))
+  assert.equal(writes.length, 2)
+  assert.deepEqual(statuses, ['interrupting', 'failed'])
+})
+
+test('a tall Claude paste cannot push the approval above it past the screen check', t => {
+  const body = Array.from({length:14}, (_,i)=>'line '+i).join('\n')
+  const { paint, expected, writes, statuses } = interrupted(t, 'PEER Reed', body)
   paint('Permission required\nEnter to confirm\n' + composer(expected))
   paint(composer(expected))
   assert.equal(writes.length, 2)

@@ -65,11 +65,21 @@ function composer(cli, text) {
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
 const compact = s=>s.replace(/\s+/gu,'')
-function matchesDraft(cli, text, expected) {
+function matchesClaudeCollapsed(draft, expected) {
+  const m = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/.exec(draft)
+  if (!m) return false
+  const lines = expected.split('\n').length
+  if (m[1] === undefined) return lines > 1 || expected.length >= 200
+  const extra = Number(m[1])
+  if (lines > 1) return extra === lines - 1 || extra === lines
+  return expected.length >= 200 && extra >= 1
+}
+function matchesDraft(cli, text, expected, { allowCollapsed = false } = {}) {
   if (!expected) return false
   const draft = composer(cli,text)
   if (!draft) return false
   if (cli === 'gemini' && draft === '[Pasted Text: ' + expected.length + ' chars]') return true
+  if (allowCollapsed && cli === 'claude' && matchesClaudeCollapsed(draft, expected)) return true
   return compact(draft) === compact(expected)
 }
 
@@ -172,10 +182,11 @@ class Driver {
         if (this.cli==='claude') {
           const lines = text.trimEnd().split(/\r?\n/)
           const start = claudeStart(lines)
+          // A wrapped paste can occupy the entire tail used by classify().
           if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
             return this.cancel('输入框需要确认')
         }
-        if (matchesDraft(this.cli,text,p.text)) {
+        if (matchesDraft(this.cli,text,p.text,{allowCollapsed:true})) {
           if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
             // Gemini CLI ignores Enter during the first 40 ms after a paste.
@@ -226,7 +237,12 @@ class Driver {
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
+    this.timer = setTimeout(()=>{
+      if (this.pending!==p) return
+      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
+      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
+      this.cancel('终端响应超时')
+    },this.timeout)
     this.timer.unref()
     try {
       if (this.frame==='idle') this.submit(p)
