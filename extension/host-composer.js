@@ -67,27 +67,30 @@ function registerDraftCommands({window,workspace,commands,Selection}) {
     const {source,selectionStart,selectionEnd}=draft
     if(!source) return window.showWarningMessage('来源频道已关闭，请手动复制草稿。')
     const {panel,version}=source
-    if(version!==draft.version) {
+    if(version===undefined || version!==draft.version || source.load!==draft.load) {
+      const load=source.load
       const choice=await window.showWarningMessage('频道草稿已更改，确认替换？',{modal:true},'替换')
       if(choice!=='替换' || draft!==current() || !draft.source) return
-      if(source.version!==version) return window.showWarningMessage('草稿再次更改，请重新回填。')
+      if(source.version!==version || source.load!==load) return window.showWarningMessage('草稿再次更改，请重新回填。')
     }
     const text=window.activeTextEditor.document.getText()
     panel.reveal()
     return panel.webview.postMessage({type:'restoreDraft',text,version,selectionStart,selectionEnd})
   }
   function bind(panel) {
-    const source={panel}
+    const source={panel,load:0}
+    const valid=version=>Number.isSafeInteger(version) && version>=(source.version??0)
     const blur=()=>{if(active===source) focus()}
     const view=panel.onDidChangeViewState?.(()=>{if(!panel.active) blur()})
     async function edit({version,text,selectionStart=0,selectionEnd=selectionStart}) {
-      if(!panel.active || typeof text!=='string' || !Number.isSafeInteger(version) || version<0 ||
+      if(!panel.active || typeof text!=='string' || !valid(version) ||
          !Number.isSafeInteger(selectionStart) || !Number.isSafeInteger(selectionEnd) ||
          selectionStart<0 || selectionEnd<selectionStart || selectionEnd>text.length) return
       source.version=version
+      const load=source.load
       const doc=await workspace.openTextDocument({language:'markdown',content:text})
       const key=doc.uri.toString()
-      drafts.set(key,{source:source.closed?null:source,version,text,selectionStart,selectionEnd})
+      drafts.set(key,{source:source.closed?null:source,load,version,text,selectionStart,selectionEnd})
       try {
         const editor=await window.showTextDocument(doc,{preview:false})
         editor.selection=new Selection(doc.positionAt(selectionStart),doc.positionAt(selectionEnd))
@@ -102,12 +105,14 @@ function registerDraftCommands({window,workspace,commands,Selection}) {
       handle(req) {
         if(req?.type==='ready') {
           blur()
+          source.load++
           source.version=undefined
         }
         if(req?.type==='editDraft') return edit(req)
         if(req?.type!=='composerState') return
+        if(!valid(req.version)) return true
         source.version=req.version
-        source.ready=req.ready===true && Number.isSafeInteger(req.version) && req.version>=0
+        source.ready=req.ready===true
         source.useHostSendKey=req.useHostSendKey===true
         if(panel.active) focus(source)
         else blur()
