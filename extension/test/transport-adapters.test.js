@@ -151,3 +151,46 @@ test('approval requests suspend automatic control without a PTY fallback', () =>
   assert.equal(f.frames.length,4)
   assert.equal(f.adapter.state,'blocked')
 })
+
+const uuid = 'b091b38c-853c-42c2-b84b-d96d9c9ad431'
+test('cc preserves backend, model, environment and process-local hooks', () => {
+  const env = {ANTHROPIC_BASE_URL:'http://127.0.0.1:8888',ANTHROPIC_MODEL:'deepseek-fixture',
+    ANTHROPIC_AUTH_TOKEN:'private',HTTPS_PROXY:'local'}
+  const command = {file:'C:\\my tools\\cc.exe',prefix:['--model','ds alias']}
+  const hooks = {Stop:[{hooks:[{type:'command',command:'trusted-hook'}]}]}
+  const {launch,adapter,send,receipts,frames} = fixture('claude',{command,env,sessionId:uuid,hooks})
+  assert.deepEqual(launch.env,env)
+  assert.equal(launch.file,command.file)
+  assert.equal(launch.shell,false)
+  assert.deepEqual(launch.args.slice(0,-2),[...command.prefix,'-p','--verbose','--input-format','stream-json',
+    '--output-format','stream-json','--session-id',uuid])
+  assert.equal(launch.args.at(-2),'--settings')
+  assert.deepEqual(JSON.parse(launch.args.at(-1)),{hooks})
+  adapter.prompt(7,1,'draft')
+  assert.equal(frames[0].session_id,uuid)
+  assert.equal(frames[0].message.content[0].text,'draft')
+  assert.throws(()=>adapter.interrupt(7))
+  send({type:'result',session_id:'other',subtype:'success'})
+  send({type:'system',session_id:uuid})
+  assert.equal(receipts.length,0)
+  const assistant = {type:'assistant',session_id:uuid,uuid:'chunk'}
+  const result = {type:'result',session_id:uuid,subtype:'success',uuid:'out'}
+  send(assistant)
+  send(assistant)
+  send(result)
+  adapter.prompt(7,2,'next')
+  send(result)
+  send(assistant)
+  send({...result,uuid:'next',is_error:true})
+  assert.deepEqual(receipts.map(r=>r.status),['working','completed','failed'])
+  assert.doesNotMatch(JSON.stringify([launch.args,receipts]),/private/)
+})
+
+test('Claude resumes an explicit UUID and leaves conflicting launchers for manual use', () => {
+  const {launch} = fixture('claude',{sessionId:uuid,resume:true})
+  assert.deepEqual(launch.args.slice(-2),['--resume',uuid])
+  assert.throws(()=>fixture('claude',{resume:true}))
+  for (const flag of ['--settings=mine','--session-id','--resume','-c','--input-format']) {
+    assert.throws(()=>fixture('claude',{command:{file:'cc',prefix:[flag]}}),/conflict/)
+  }
+})

@@ -4,6 +4,7 @@ const {isAbsolute} = require('node:path')
 const {promptFrame} = require('../transport-probe')
 const {createLease} = require('./lease')
 const clients = new Map([
+  ['claude',require('./claude-adapter')],
   ['codex',require('./codex-adapter')]
 ])
 
