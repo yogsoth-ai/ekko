@@ -91,14 +91,14 @@ for(const cli of clients)test(cli+' accepts three peers and the human, interrupt
       await until(()=>requests.has('ekko-fixture-start')||text().includes(title)||text().includes('Yes, I accept'),'startup')
       if(!text().includes(title))continue
       await delay(650)
-      assert.equal(s.driver.state,'blocked')
+      assert.ok(['blocked','input_guard'].includes(s.driver.state))
       if(/❯\s*No, exit/.test(text()))s.input('\x1b[B')
       await until(()=>option.test(text()),title)
       await delay(250)
       assert.match(text(),option)
       s.input('\r')
       await delay(1500)
-      s.driver.release()
+      assert.notEqual(s.driver.state,'manual')
     }
   }
   await delay(1000)

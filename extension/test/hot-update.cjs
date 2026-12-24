@@ -307,16 +307,16 @@ async function runRound(t, mode) {
   const holdSubmissions = readSubmissions(logFile).filter(s => s.text.includes(holdBody)).length
   assert.equal(holdSubmissions, 1)
 
-  // 4. Switch while under manual takeover -> zero automated submissions
+  // 4. Switch during a human draft -> zero automated submissions
   session.input('human-draft-only')
-  await until(() => session.driver.state === 'manual', 4000, 'manual takeover')
+  await until(() => session.driver.state === 'input_guard', 4000, 'input protection')
   triggerPalette('manual')
   const manualBody = '@Worker blocked-manual-' + mode
   const manualRes = room.dispatch('human', { type: 'say', body: manualBody })
   await wait(80)
   const manualSubmissions = readSubmissions(logFile).filter(s => s.text.includes(manualBody)).length
   assert.equal(manualSubmissions, 0)
-  assert.deepEqual(queryDeliveries(dbFile, manualRes.id), [{ name: 'Worker', status: 'failed', reason: '手动接管' }])
+  assert.deepEqual(queryDeliveries(dbFile, manualRes.id), [{ name: 'Worker', status: 'failed', reason: '输入保护' }])
   session.driver.release()
   await until(() => session.driver.state === 'idle', 4000, 'idle after release')
 
