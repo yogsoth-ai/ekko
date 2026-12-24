@@ -61,3 +61,24 @@ test('renderHighlighted creates only safe span/text nodes and keeps literal XSS 
   walk(frag)
   assert.ok(tags.every(t => t === '#fragment' || t === '#text' || t === 'span'))
 })
+
+test('tokenizeCode highlights keywords, strings, comments, numbers, and diff lines losslessly', () => {
+  const { tokenizeCode } = require('../media/highlight')
+  const cases = [
+    ['js', 'const count = 42 // note\nreturn "ok"'],
+    ['python', '# comment\ndef run(x):\n  return True if x > 3.14 else "no"'],
+    ['go', 'func main() { /* block */ fmt.Println(0xff) }'],
+    ['json', '{"enabled": true, "limit": 100}'],
+    ['diff', '--- a/x.js\n+++ b/x.js\n@@ -1 +1 @@\n-old\n+new'],
+  ]
+  for (const [lang, code] of cases) {
+    const tokens = tokenizeCode(code, lang)
+    assert.equal(tokens.map(t => t.text).join(''), code)
+    assert.ok(tokens.some(t => t.kind !== 'plain'), 'expected highlights for ' + lang)
+  }
+  const jsTokens = tokenizeCode('const n = 7 // c\n"s"', 'js')
+  assert.ok(jsTokens.some(t => t.kind === 'keyword' && t.text === 'const'))
+  assert.ok(jsTokens.some(t => t.kind === 'number' && t.text === '7'))
+  assert.ok(jsTokens.some(t => t.kind === 'comment' && t.text === '// c'))
+  assert.ok(jsTokens.some(t => t.kind === 'string' && t.text === '"s"'))
+})
