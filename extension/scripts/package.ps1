@@ -38,6 +38,9 @@ try {
         'node_modules\@xterm\addon-fit\LICENSE','node_modules\@xterm\addon-fit\lib\addon-fit.js',
         'node_modules\@xterm\addon-serialize\lib\addon-serialize.js'
     )
+    foreach ($pattern in 'transport\*.js','wrap-cli.cjs','transport\*.cjs') {
+        if (Test-Path -Path (Join-Path $extension $pattern)) { $files += $pattern }
+    }
     foreach ($package in @($manifest.dependencies.PSObject.Properties.Name) + '@lydell/node-pty-win32-x64') {
         $files += "node_modules\$package\package.json"
     }
