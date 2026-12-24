@@ -73,7 +73,27 @@ async function probe(cli, command, timeout = 30000) {
   })
 }
 
-module.exports = {probe}
+// Caller supplies the current, exclusively owned binding and a fresh request id.
+// The result is one wire frame. Only the owner may write it or advance receipts.
+function promptFrame(binding, id, text) {
+  const {protocol,sessionId,state} = binding
+  if (state !== 'idle' || binding.owner !== 'ekko') throw Error('control unavailable')
+  if (typeof sessionId !== 'string' || !sessionId.trim() || !Number.isSafeInteger(id) ||
+      typeof text !== 'string' || !text.trim()) throw Error('invalid prompt')
+  const content = [{type:'text',text}]
+  switch (protocol) {
+    case 'app-server':
+      return {jsonrpc:'2.0',id,method:'turn/start',params:{threadId:sessionId,input:content}}
+    case 'acp':
+      return {jsonrpc:'2.0',id,method:'session/prompt',params:{sessionId,prompt:content}}
+    case 'claude-stream':
+      return {type:'user',session_id:sessionId,parent_tool_use_id:null,message:{role:'user',content}}
+    default:
+      throw Error('no prompt transport')
+  }
+}
+
+module.exports = {probe,promptFrame}
 
 if (require.main === module) {
   probe(process.argv[2]).then(result=>console.log(JSON.stringify(result)),error=>{
