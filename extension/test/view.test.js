@@ -29,6 +29,7 @@ test('the Webview allows only local styles, fonts and its own fresh script nonce
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /style-src https:\/\/vscode-resource\.test;/)
   assert.match(csp, /font-src https:\/\/vscode-resource\.test;/)
+  assert.match(csp, /img-src https:\/\/vscode-resource\.test;/)
   const nonce = csp.match(/script-src 'nonce-([\w+/=-]{22,})'/)[1]
   const scripts = Array.from(html.matchAll(/<script[^>]+>/g), match => match[0])
   assert.ok(scripts.length >= 7)
@@ -37,6 +38,11 @@ test('the Webview allows only local styles, fonts and its own fresh script nonce
   assert.ok(html.includes('id="draftHighlight"'))
   assert.ok(html.includes('id="iconGrid"'))
   assert.ok(html.includes('id="shortcutToggle"'))
+  assert.ok(html.includes('id="exportChannel"'))
+  assert.ok(html.includes('id="editDraft"'))
+  assert.ok(html.includes('media/discordian.css'))
+  assert.ok(html.includes('media/quick-switcher.js'))
+  assert.ok(html.includes('media/message-polish.js'))
   assert.ok(!html.includes('<datalist'))
 })
 
@@ -60,4 +66,14 @@ test('render declares the bundled accent palette disabled by default', () => {
   assert.doesNotMatch(accentCss, /\b(width|height|padding|margin|font|display|visibility|opacity|pointer-events|position)\b/i)
   const baseCss = fs.readFileSync(path.join(__dirname, '..', 'media', 'chat.css'), 'utf8')
   assert.match(baseCss, /--ekko-palette\s*:\s*base\s*;/)
+})
+
+test('render safely encodes optional attachmentBase data attribute', () => {
+  const extension = { path: '/demo/ekko', with(changes) { return { ...this, ...changes } } }
+  const webview = {
+    cspSource: 'https://vscode-resource.test',
+    asWebviewUri: uri => new URL(uri.path, 'https://vscode-resource.test'),
+  }
+  const html = render(webview, extension, { attachmentBase: 'https://file+.vscode-resource.vscode-cdn.net/a"b/channel/attachments///' })
+  assert.ok(html.includes('data-attachment-base="https://file+.vscode-resource.vscode-cdn.net/a&quot;b/channel/attachments"'))
 })

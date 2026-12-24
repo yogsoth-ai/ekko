@@ -68,6 +68,18 @@ function activate(context) {
       fs.lstatSync(path.join(dir,'ekko.db'),{throwIfNoEntry:false})?.isFile()
   }
   const report=e=>window.showErrorMessage('Ekko · '+e.message)
+  function attachmentRoot(root) {
+    const dir=path.join(root,'channel','attachments')
+    const stat=fs.lstatSync(dir,{throwIfNoEntry:false})
+    if(stat && (stat.isSymbolicLink() || !stat.isDirectory())) return null
+    return api.Uri.file(dir)
+  }
+  function webviewResources(uri,root) {
+    const roots=['media','node_modules/@vscode/codicons/dist','node_modules/@xterm/xterm','node_modules/@xterm/addon-fit/lib'].map(d=>api.Uri.joinPath(uri,d))
+    const attachments=attachmentRoot(root)
+    if(attachments) roots.push(attachments)
+    return {roots,attachments}
+  }
   async function initializeResident(folder) {
     const root=folder.uri.fsPath
     const {client,welcome}=await ensureDaemon(root,{extensionRoot:context.extensionPath})

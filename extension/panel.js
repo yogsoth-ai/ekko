@@ -119,6 +119,12 @@ function attachPanel(api,panel,room,host) {
           return
         case 'pick': case 'drop': case 'image': case 'clipboard': return await attach(req)
         case 'history': return postPage(room.dispatch('human',req))
+        case 'closeAll': return send({type:'closedAll',...room.dispatch('human',req)})
+        case 'close': {
+          const result=room.dispatch('human',req)
+          if(req.all) return send({type:'closedAll',...result})
+          return
+        }
         default: room.dispatch('human',req)
       }
     } catch(error) {send({type:'error',message:error.message})}
