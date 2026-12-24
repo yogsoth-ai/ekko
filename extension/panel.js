@@ -88,7 +88,18 @@ function attachPanel(api,panel,room) {
       files=list.map(uri=>uri.fsPath)
     } else if(req.type==='drop') files=dropPaths(req.paths)
     else if(req.type==='image') files=[storeImage(room.root,req.png)]
-    else files=[await clipboard(room.root)]
+    else if(req.pngOnly && req.destination==='terminal') {
+      const target=current
+      if(!target || target.id!==req.id) return
+      const present=await clipboard(room.root,{pngOnly:true,checkOnly:true})
+      if(present && current===target && !disposed)
+        target.peer.session.input(room.member(req.id).cli==='codex'?'\x16':'\x1bv')
+      return
+    } else {
+      const file=await clipboard(room.root,{pngOnly:req.pngOnly===true})
+      if(!file) return
+      files=[file]
+    }
     if(disposed) return
     const text=fileText(files)
     if(req.destination==='terminal') {
