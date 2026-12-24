@@ -222,8 +222,10 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
 button:hover { background: var(--bg-hover); }
@@ -231,7 +233,7 @@ button:hover { background: var(--bg-hover); }
 
 .app {
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr) auto;
+  grid-template-columns: 288px minmax(0, 1fr) auto;
   height: 100dvh;
   width: 100vw;
 }
@@ -318,12 +320,12 @@ button:hover { background: var(--bg-hover); }
 }
 .member-card {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
+  gap: 10px;
+  padding: 7px 8px;
   border-radius: 7px;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
   cursor: pointer;
   position: relative;
 }
@@ -364,8 +366,9 @@ button:hover { background: var(--bg-hover); }
 .presence-dot.closing { background: var(--fg-dim); }
 
 .member-meta { min-width: 0; }
-.member-top { display: flex; align-items: center; gap: 5px; }
-.member-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.member-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.member-sub-row { display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0; }
 .transport-badge {
   font: 10px/1.3 var(--font-mono);
   padding: 1px 5px;
@@ -388,13 +391,20 @@ button:hover { background: var(--bg-hover); }
 .member-sub.input_guard { color: var(--amber); }
 .member-sub.manual { color: var(--mauve); }
 .member-tools {
+  position: absolute;
+  right: 6px;
+  top: 6px;
   display: flex;
   gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   opacity: 0;
+  pointer-events: none;
   transition: opacity .1s ease;
 }
-.member-card:hover .member-tools,
-.member-card.selected .member-tools { opacity: 1; }
+.member-card:hover .member-tools { opacity: 1; pointer-events: auto; }
 .icon-btn {
   width: 24px;
   height: 24px;
@@ -431,7 +441,7 @@ button:hover { background: var(--bg-hover); }
 .user-id strong { font-size: 13px; display: block; line-height: 1.2; }
 .user-id small { font: 11px var(--font-mono); color: var(--fg-dim); }
 .dock-btns { display: flex; gap: 3px; }
-.dock-btns button { padding: 5px 7px; font-size: 12px; color: var(--fg-muted); }
+.dock-btns button { padding: 4px 6px; font-size: 11.5px; color: var(--fg-muted); }
 .dock-btns button:hover { color: var(--fg); background: var(--bg-elevated); }
 
 /* Center Channel Area */
@@ -451,7 +461,7 @@ button:hover { background: var(--bg-hover); }
   align-items: center;
   gap: 10px;
 }
-.channel-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; }
+.channel-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; white-space: nowrap; flex-shrink: 0; }
 .channel-hash { color: var(--fg-dim); font: 700 19px var(--font-mono); }
 .channel-sep { width: 1px; height: 18px; background: var(--border); }
 .channel-topic { font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -547,22 +557,23 @@ button:hover { background: var(--bg-hover); }
 
 .msg-content { min-width: 0; }
 .quote-ref {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: flex-start;
+  text-align: left;
   gap: 6px;
   margin-bottom: 4px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-left: 2px solid var(--accent);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 5px 5px 0;
   background: var(--bg-elevated);
   font-size: 12px;
   color: var(--fg-muted);
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+.quote-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .quote-ref:hover { color: var(--fg); border-left-color: var(--mint); }
 .quote-ref b { color: var(--accent); font-weight: 600; }
 

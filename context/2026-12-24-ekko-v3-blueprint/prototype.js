@@ -364,12 +364,15 @@
         const badge = document.createElement('span');
         badge.className = 'transport-badge ' + m.transportKind;
         badge.textContent = m.transport;
-        top.append(name, badge);
+        top.append(name);
 
+        const subRow = document.createElement('div');
+        subRow.className = 'member-sub-row';
         const sub = document.createElement('div');
         sub.className = 'member-sub ' + m.state;
         sub.textContent = `${stateLabel(m.state)} · ${m.detail}`;
-        meta.append(top, sub);
+        subRow.append(badge, sub);
+        meta.append(top, subRow);
 
         const tools = document.createElement('div');
         tools.className = 'member-tools';
@@ -465,7 +468,9 @@
           q.className = 'quote-ref';
           const b = document.createElement('b');
           b.textContent = `↩ #${orig.id} ${orig.author}`;
-          const preview = document.createTextNode(' ' + orig.body.replace(/\s+/g, ' ').slice(0, 68));
+          const preview = document.createElement('span');
+          preview.className = 'quote-preview';
+          preview.textContent = orig.body.replace(/\s+/g, ' ').slice(0, 80);
           q.append(b, preview);
           q.addEventListener('click', () => jumpToMessage(orig.id));
           content.appendChild(q);
