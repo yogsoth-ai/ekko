@@ -79,3 +79,139 @@ test('export uses only the chosen local Markdown file and never returns channel 
   await pending
   assert.equal(calls.length,1)
 })
+
+function editorHost(t) {
+  const commands=new Map(), context={}, warnings=[], opened=[]
+  const api={
+    commands:{
+      registerCommand(name,fn){commands.set(name,fn);return {dispose:()=>commands.delete(name)}},
+      executeCommand(cmd,key,value){assert.equal(cmd,'setContext');context[key]=value}
+    },
+    workspace:{
+      onDidCloseTextDocument:event(),
+      async openTextDocument({language,content}){
+        const uri='untitled:'+opened.length
+        const doc={language,text:content,uri:{scheme:'untitled',toString:()=>uri},
+          positionAt:i=>i, getText(){return this.text}}
+        opened.push(doc)
+        return doc
+      }
+    },
+    Selection:class {constructor(anchor,active){this.anchor=anchor;this.active=active}},
+    window:{
+      onDidChangeActiveTextEditor:event(),
+      async showTextDocument(document){
+        this.activeTextEditor={document}
+        await this.onDidChangeActiveTextEditor.fire(this.activeTextEditor)
+        return this.activeTextEditor
+      },
+      showWarningMessage(message){warnings.push(message);return api.choice},
+      showErrorMessage:assert.fail
+    }
+  }
+  const host=require('../host-composer').registerDraftCommands(api)
+  t.after(()=>host.dispose())
+  return {api,commands,context,warnings,opened,host,run:name=>commands.get('ekko.'+name)()}
+}
+
+const state={type:'composerState',ready:true,useHostSendKey:true,version:3}
+const edit={type:'editDraft',version:3,text:'中文\n',selectionStart:1,selectionEnd:2}
+
+test('commands follow only the active, ready composer and release all listeners',async t=>{
+  const {api,host,context,run,commands}=editorHost(t)
+  const a=channel(api,host), b=channel(api,host)
+  b.panel.active=false
+  await a.handle(state)
+  await b.handle(state)
+  assert.equal(context['ekko.composerReady'],true)
+  assert.equal(context['ekko.useHostSendKey'],true)
+  await run('sendDraft')
+  await run('editDraft')
+  assert.deepEqual(a.sent,[{type:'sendDraft',version:3},{type:'editDraft',version:3}])
+  assert.deepEqual(b.sent,[])
+  a.panel.active=false
+  await a.panel.onDidChangeViewState.fire()
+  assert.equal(context['ekko.composerReady'],false)
+  b.panel.active=true
+  await b.panel.onDidChangeViewState.fire()
+  await run('sendDraft')
+  assert.deepEqual(b.sent,[])
+  await b.handle({...state,ready:false})
+  await run('sendDraft')
+  assert.deepEqual(b.sent,[])
+  await b.handle({...state,version:5,useHostSendKey:false})
+  assert.equal(context['ekko.useHostSendKey'],false)
+  await run('editDraft')
+  assert.deepEqual(b.sent,[{type:'editDraft',version:5}])
+  await a.close()
+  await b.close()
+  assert.equal(context['ekko.composerReady'],false)
+  assert.equal(b.panel.onDidChangeViewState.count(),0)
+  host.dispose()
+  assert.equal(api.workspace.onDidCloseTextDocument.count(),0)
+  assert.equal(api.window.onDidChangeActiveTextEditor.count(),0)
+  assert.equal(commands.size,0)
+})
+
+test('untitled Markdown round trip follows the bound URI, preserves selection and never sends',async t=>{
+  const {api,host,context,run,opened}=editorHost(t)
+  const a=channel(api,host), b=channel(api,host)
+  await a.handle(state)
+  await a.handle(edit)
+  assert.equal(opened[0].language,'markdown')
+  assert.equal(opened[0].text,edit.text)
+  assert.equal(api.window.activeTextEditor.selection.anchor,1)
+  assert.equal(api.window.activeTextEditor.selection.active,2)
+  assert.equal(context['ekko.draftEditorActive'],true)
+  a.panel.active=false
+  await a.panel.onDidChangeViewState.fire()
+  await b.handle(state)
+  await api.window.showTextDocument({uri:{toString:()=> 'file:///other.md'}})
+  assert.equal(context['ekko.draftEditorActive'],false)
+  await run('restoreDraft')
+  assert.deepEqual(a.sent,[])
+  opened[0].text='修改\n\n'
+  await api.window.showTextDocument(opened[0])
+  await run('restoreDraft')
+  assert.equal(a.panel.active,true)
+  assert.deepEqual(a.sent,[{type:'restoreDraft',text:'修改\n\n',version:3,selectionStart:1,selectionEnd:2}])
+  assert.deepEqual(b.sent,[])
+  await api.workspace.onDidCloseTextDocument.fire(opened[0])
+  assert.equal(context['ekko.draftEditorActive'],false)
+  await run('restoreDraft')
+  assert.equal(a.sent.length,1)
+  assert.deepEqual(a.calls,[])
+  await a.close()
+  await b.close()
+})
+
+test('restore confirms intervening edits and rejects another change during confirmation',async t=>{
+  const {api,host,run,warnings}=editorHost(t)
+  const a=channel(api,host)
+  await a.handle(edit)
+  await a.handle({...state,version:4,ready:false})
+  await run('restoreDraft')
+  assert.equal(warnings.length,1)
+  assert.deepEqual(a.sent,[])
+  api.choice='替换'
+  const pending=run('restoreDraft')
+  await a.handle({...state,version:5,ready:false})
+  await pending
+  assert.deepEqual(a.sent,[])
+  await run('restoreDraft')
+  assert.equal(a.sent[0].version,5)
+  await a.close()
+})
+
+test('closing the source leaves the document available for manual copy',async t=>{
+  const {api,host,opened,run,warnings,context}=editorHost(t)
+  const a=channel(api,host)
+  await a.handle(edit)
+  await a.close()
+  await run('restoreDraft')
+  assert.equal(opened[0].getText(),edit.text)
+  assert.match(warnings.at(-1),/复制/)
+  assert.deepEqual(a.sent,[])
+  await api.workspace.onDidCloseTextDocument.fire(opened[0])
+  assert.equal(context['ekko.draftEditorActive'],false)
+})

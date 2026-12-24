@@ -7,11 +7,11 @@ const {listen}=require('./bridge')
 const {startTerminal}=require('./terminal')
 const {render}=require('./view')
 const {attachPanel}=require('./panel')
-const {attachComposer}=require('./host-composer')
+const {attachComposer,registerDraftCommands}=require('./host-composer')
 const {ensureDaemon}=require('./daemon-client')
 
-function attachResidentPanel(panel,client,initialState,root) {
-  const composer=attachComposer(vscode,panel,root,req=>client.rpc(req))
+function attachResidentPanel(panel,client,initialState,root,host) {
+  const composer=attachComposer(vscode,panel,root,req=>client.rpc(req),host)
   let latest=initialState, currentId=null, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   const onState=frame=>{latest=frame.state;send(latest)}
@@ -58,6 +58,8 @@ function activate(context) {
   const api=vscode
   const projects=new Map()
   const {window,workspace,commands}=api
+  const host=registerDraftCommands(api)
+  context.subscriptions.push(host)
   const key=root=>path.resolve(root).toLowerCase()
   const ready=folder=>{
     if(!folder || folder.uri.scheme!=='file' || !workspace.isTrusted) return false
@@ -80,7 +82,7 @@ function activate(context) {
           .map(d=>api.Uri.joinPath(uri,d))
       })
       panel.onDidDispose(()=>{panel=null})
-      attachResidentPanel(panel,client,initial.state,root)
+      attachResidentPanel(panel,client,initial.state,root,host)
       panel.webview.html=render(panel.webview,uri)
     }
     function dispose() {
@@ -117,7 +119,7 @@ function activate(context) {
           .map(d=>api.Uri.joinPath(uri,d))
       })
       panel.onDidDispose(()=>{panel=null;connection=null})
-      connection=attachPanel(api,panel,room)
+      connection=attachPanel(api,panel,room,host)
       panel.webview.html=render(panel.webview,uri)
     }
     function dispose() {

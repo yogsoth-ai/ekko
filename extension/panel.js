@@ -4,8 +4,8 @@ const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
 const {attachComposer}=require('./host-composer')
 const palettes=new Set(['base','accent','rollback'])
 
-function attachPanel(api,panel,room) {
-  const composer=attachComposer(api,panel,room.root,req=>room.dispatch('human',req))
+function attachPanel(api,panel,room,host) {
+  const composer=attachComposer(api,panel,room.root,req=>room.dispatch('human',req),host)
   let current, disposed=false, paletteRevision=0
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   let loaded=new Set()
