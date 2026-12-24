@@ -1,5 +1,6 @@
 'use strict'
 
+const { EventEmitter } = require('node:events')
 const { statSync } = require('node:fs')
 const { join } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -39,8 +40,9 @@ const goSchema = `
   );
 `
 
-class History {
+class History extends EventEmitter {
   constructor(root) {
+    super()
     const file = join(root, 'channel', 'ekko.db')
     const empty = statSync(file).size === 0
     const db = this.db = new DatabaseSync(file)
@@ -106,9 +108,11 @@ class History {
   }
 
   update(id, targetId, status, reason = '') {
-    this.db.prepare(`
+    const { changes } = this.db.prepare(`
       UPDATE channel_deliveries SET status=?, reason=? WHERE message=? AND target=?
-    `).run(status, reason, id, targetId)
+        AND (status <> ? OR reason <> ?)
+    `).run(status, reason, id, targetId, status, reason)
+    if (changes) this.emit('receipt', id)
   }
 
   page(viewerId = owner.id, before = Number.MAX_SAFE_INTEGER, limit = 60) {
