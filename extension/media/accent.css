@@ -1,0 +1,22 @@
+:root {
+  --ekko-palette: accent;
+  --mint: #f0a868;
+  --blue: #7dd3fc;
+  --amber: #fbbf24;
+}
+
+.brand, .hash, .prompt {
+  color: var(--mint);
+}
+
+.tab {
+  border-bottom-color: var(--mint);
+}
+
+.me p {
+  background: #2d251d;
+}
+
+.box:focus-within {
+  border-color: #c9864c;
+}
