@@ -32,6 +32,51 @@ function filterIcons(allIcons, query = '', showAll = false) {
   return [...pinned, ...available.filter(name => !pinnedSet.has(name))]
 }
 
-const api = { PINNED_ICONS, filterIcons }
+function renderIconGrid(container, allIcons, state, onSelect, doc = document) {
+  const { selected = '', query = '', showAll = false, onToggleAll } = state || {}
+  const list = filterIcons(allIcons, query, showAll)
+  const frag = doc.createDocumentFragment()
+  if (!list.length) {
+    const empty = doc.createElement('small')
+    empty.className = 'icon-empty'
+    empty.textContent = '无匹配图标'
+    frag.appendChild(empty)
+  } else {
+    for (const name of list) {
+      const tile = doc.createElement('button')
+      tile.type = 'button'
+      tile.className = 'icon-tile' + (name === selected ? ' selected' : '')
+      tile.title = name
+      tile.setAttribute('aria-label', name)
+      tile.setAttribute('aria-pressed', String(name === selected))
+      tile.dataset.icon = name
+      const glyph = doc.createElement('i')
+      glyph.className = 'codicon codicon-' + name
+      glyph.setAttribute('aria-hidden', 'true')
+      tile.appendChild(glyph)
+      tile.onclick = () => onSelect(name)
+      frag.appendChild(tile)
+    }
+  }
+  if (!String(query || '').trim() && Array.isArray(allIcons) && allIcons.length > list.length && onToggleAll) {
+    const more = doc.createElement('button')
+    more.type = 'button'
+    more.className = 'icon-more'
+    more.textContent = '展开全部 ' + allIcons.length + ' 个图标'
+    more.onclick = () => onToggleAll(true)
+    frag.appendChild(more)
+  } else if (!String(query || '').trim() && showAll && onToggleAll) {
+    const less = doc.createElement('button')
+    less.type = 'button'
+    less.className = 'icon-more'
+    less.textContent = '仅看常用终端图标'
+    less.onclick = () => onToggleAll(false)
+    frag.appendChild(less)
+  }
+  container.replaceChildren(frag)
+  return list
+}
+
+const api = { PINNED_ICONS, filterIcons, renderIconGrid }
 if (typeof module !== 'undefined') module.exports = api
 if (typeof window !== 'undefined') window.ekkoIconPicker = api
