@@ -136,3 +136,31 @@ test('renderChannelMarkdown includes message IDs, receipt ledger, attachments, a
   assert.match(rawDump.markdown, /### #2 ·/)
   assert.match(rawDump.markdown, /### #3 ·/)
 })
+
+test('exportChannelToFile writes Markdown atomically with computed relative attachment links', t => {
+  const { exportChannelToFile } = require('../exporter')
+  const root = makeProject(t)
+  const img = path.join(root, 'channel', 'attachments', 'proof.png')
+  fs.writeFileSync(img, Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9]))
+
+  const history = new History(root)
+  try {
+    const id1 = history.append(owner, '审查 "' + img + '"', [vega])
+    history.update(id1, vega.id, 'working')
+    history.append(vega, 'done progress 1', [], { visibility: 'public', kind: 'progress' })
+    history.append(reed, 'done progress 2', [], { visibility: 'public', kind: 'progress' })
+  } finally {
+    history.close()
+  }
+
+  const outFile = path.join(root, 'reports', 'exports', 'channel.md')
+  const res = exportChannelToFile(root, outFile, { exportedAt: '2026/12/24 17:20:00' })
+  assert.equal(res.outPath, outFile)
+  assert.equal(res.stats.messages, 3)
+  assert.equal(res.stats.attachments, 1)
+  assert.equal(res.stats.foldedGroups, 1)
+  const disk = fs.readFileSync(outFile, 'utf8')
+  assert.equal(disk, res.markdown)
+  assert.match(disk, /\[proof\.png\]\(\.\.\/\.\.\/channel\/attachments\/proof\.png\) \(6 B\)/)
+  assert.match(disk, /<details><summary>折叠过程\/回执噪音：#2–#3/)
+})

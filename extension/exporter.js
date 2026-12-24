@@ -293,3 +293,43 @@ module.exports = {
   partitionForFolding,
   renderChannelMarkdown,
 }
+
+function exportChannelToFile(source, outPath, options = {}) {
+  const isString = typeof source === 'string'
+  const projectRoot = options.projectRoot || (isString ? source : source?.root || '')
+  const historyOrRoot = isString ? source : source?.history || projectRoot
+  if (!historyOrRoot) throw Error('project root or history is required')
+  const projectName = options.projectName || (projectRoot ? path.basename(projectRoot) : 'Ekko')
+  const messages = readAllMessages(historyOrRoot, {
+    fromId: options.fromId ?? 1,
+    toId: options.toId ?? Number.MAX_SAFE_INTEGER,
+    pageSize: options.pageSize ?? 200,
+  })
+  let linkPrefix = options.linkPrefix
+  if (linkPrefix === undefined && outPath && projectRoot) {
+    const rel = path.relative(path.dirname(path.resolve(outPath)), path.resolve(projectRoot))
+    linkPrefix = rel ? rel.replace(/\\/g, '/') : ''
+  }
+  const { markdown, stats } = renderChannelMarkdown(messages, {
+    ...options,
+    projectName,
+    projectRoot,
+    linkPrefix: linkPrefix || '',
+  })
+  const bytes = Buffer.byteLength(markdown, 'utf8')
+  if (!outPath) return { outPath: '', markdown, stats, bytes }
+  const resolved = path.resolve(outPath)
+  const dir = path.dirname(resolved)
+  fs.mkdirSync(dir, { recursive: true })
+  const tmp = resolved + '.' + process.pid + '.' + Date.now() + '.tmp'
+  try {
+    fs.writeFileSync(tmp, markdown, 'utf8')
+    fs.renameSync(tmp, resolved)
+  } catch (error) {
+    try { fs.rmSync(tmp, { force: true }) } catch {}
+    throw error
+  }
+  return { outPath: resolved, markdown, stats, bytes }
+}
+
+module.exports.exportChannelToFile = exportChannelToFile

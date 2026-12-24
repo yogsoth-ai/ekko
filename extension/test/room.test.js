@@ -323,3 +323,18 @@ test('peer closeAll closes others before self, guards protected states, and isol
   assert.deepEqual(res.failed, [{id: brokenPeer.id, name: 'Broken', reason: 'pty stop failed'}])
   assert.ok(room.members().some(m => m.name === 'Guarded'))
 })
+
+test('owner-only export produces full Markdown including private DMs while peers are denied', t => {
+  const {room, spawn} = project(t)
+  const a = spawn('Alpha')
+  const b = spawn('Beta')
+  room.dispatch(a.id, {type:'say', body:'@Beta secret dm'})
+  room.dispatch('human', {type:'say', body:'public note', kind:'notice'})
+
+  assert.throws(() => room.dispatch(a.id, {type:'export'}), /仅限项目用户/)
+  const outPath = path.join(room.root, 'reports', 'full.md')
+  const res = room.dispatch('human', {type:'export', outPath})
+  assert.equal(res.stats.messages, 2)
+  assert.match(fs.readFileSync(outPath, 'utf8'), /secret dm/)
+  assert.match(fs.readFileSync(outPath, 'utf8'), /public note/)
+})

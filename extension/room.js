@@ -7,6 +7,7 @@ const {Claims} = require('./claims')
 const {routePost, SoftQueue, normalizeInput} = require('./routing')
 const {mentions} = require('./media/mentions')
 const {icons,launch} = require('./launch')
+const {exportChannelToFile} = require('./exporter')
 const owner = {id:'human', name:'Pthahnix', icon:''}
 const protectedStates = new Set(['manual', 'input_guard', 'protected'])
 const closingStates = new Set(['closing', 'close_failed'])
@@ -198,6 +199,16 @@ class Room {
         const claim = this.claims.complete(sender, req.claimId ?? req.taskKey, req)
         this.changed()
         return {claim}
+      }
+      case 'export': {
+        if (!human) throw Error('仅限项目用户')
+        return exportChannelToFile({history: this.history, root: this.root}, req.outPath || '', {
+          fromId: req.fromId,
+          toId: req.toId,
+          foldNoise: req.foldNoise,
+          minFoldRun: req.minFoldRun,
+          exportedAt: req.exportedAt,
+        })
       }
       case 'closeAll': return this.closeAll(actor)
       case 'close':
