@@ -107,16 +107,29 @@ class Driver {
     clearTimeout(this.settle)
     return pending
   }
+  get detail() {
+    if (this.state !== 'blocked') return ''
+    return this.blockedReason || '打开终端检查确认、登录或未识别的输入框'
+  }
   cancel(reason) {
     const pending = this.clear()
     if (!pending) return
     this.frame = 'blocked'
+    // Keep only the last delivery stage. Never expose terminal text in the roster.
+    const stages = {
+      interrupt: '等待打断超时，未粘贴消息',
+      paste: '未确认完整粘贴，未发送回车',
+      writing: '终端写入未确认，请检查后再操作',
+      submitted: '已发送回车，未确认开始，请先查看终端',
+    }
+    this.blockedReason = stages[pending.phase]
     if (pending.phase !== 'submitted') pending.notify('failed',reason)
     this.changed()
   }
   input(data) {
     if (!data || this.ended) return
     this.manual = true
+    this.blockedReason = ''
     // A quick release must not paste or interrupt using the pre-input screen.
     this.frame = 'blocked'
     if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
@@ -142,6 +155,7 @@ class Driver {
     if (this.ended) return
     const before = this.state
     this.frame = frame
+    if (frame !== 'blocked') this.blockedReason = ''
     if (frame==='busy' || frame==='idle') this.starting = false
     this.startupMenu = this.starting && frame==='blocked' && text.includes('enter to confirm') && (
       (text.includes('Trust this folder?') && text.includes('Yes, I trust this folder')) ||
