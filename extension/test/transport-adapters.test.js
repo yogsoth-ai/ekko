@@ -261,3 +261,37 @@ test('timeout freezes the prompt even if a matching response comes later', async
   f.adapter.close()
   assert.equal(f.child.killed,true)
 })
+
+const {parseWrap} = require('../transport')
+const {realpathSync} = require('node:fs')
+
+test('wrap passes argv verbatim and registers only its own process metadata', () => {
+  const file = 'C:\\tools and apps\\cc.exe'
+  const args = ['--model','ds alias','--settings','C:\\my settings\\a.json','','--','a&b','"quoted"','private']
+  const argv = ['--name','墨.1','--',file,...args]
+  const wrap = parseWrap(argv)
+  argv.pop()
+  assert.deepEqual(wrap.command,{file,args,shell:false})
+  const frame = wrap.registrationFrame(process.cwd(),7,uuid)
+  assert.equal(frame.name,'墨.1')
+  assert.equal(frame.project,realpathSync(process.cwd()))
+  assert.equal(frame.pid,process.pid)
+  assert.equal(frame.sessionId,uuid)
+  assert.equal(frame.generation,7)
+  assert.ok(frame.startedAt > 0)
+  assert.ok(frame.instance)
+  assert.deepEqual(wrap.registrationFrame(process.cwd(),7,uuid),frame)
+  assert.doesNotMatch(JSON.stringify(frame),/private|env|settings|tools and apps/)
+})
+
+test('wrap rejects retroactive adoption and malformed invocations', () => {
+  for (const args of [[],['--pid','23'],['--name','agent','--'],['--name','agent','--pid','23','--','cc'],
+    ['--name','../agent','--','cc'],['--name','agent','--',''],['--name','agent','--','cc',42],
+    ['--name','agent','--','cc','bad\0arg']]) assert.throws(()=>parseWrap(args))
+  const wrap = parseWrap(['--name','agent','--','unknown'])
+  assert.deepEqual(wrap.command.args,[])
+  assert.throws(()=>wrap.registrationFrame('.',7))
+  assert.throws(()=>wrap.registrationFrame(process.cwd(),-1))
+  assert.throws(()=>wrap.registrationFrame(process.cwd(),7,{pid:44}))
+  assert.equal(wrap.registrationFrame(process.cwd(),7).sessionId,null)
+})

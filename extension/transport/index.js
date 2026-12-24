@@ -109,4 +109,5 @@ function createAdapter(cli, options) {
   }
 }
 
-module.exports = {createLease,createAdapter}
+const {parseWrap} = require('./wrap-cli.cjs')
+module.exports = {createLease,createAdapter,parseWrap}
