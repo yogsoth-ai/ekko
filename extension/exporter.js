@@ -9,7 +9,9 @@ const attachmentPattern = /(?:"([^"\r\n]*?[\\/]channel[\\/]attachments[\\/][^"\r
 const receiptLabels = {
   delivered: '已送达',
   working: '已开始',
-  submitted: '已提交',
+  submitted: '已写入终端',
+  unconfirmed: '待核对',
+  skipped: '已跳过',
   queued: '排队中',
   pending: '投递中',
   interrupting: '打断中',
@@ -99,7 +101,7 @@ function formatBeijingTime(date = new Date()) {
 function isNoiseMessage(msg, { user = 'Pthahnix' } = {}) {
   if (!msg) return false
   if (msg.author === user) return false
-  if ((msg.deliveries || []).some(d => d.status === 'failed')) return false
+  if ((msg.deliveries || []).some(d => d.status === 'failed' || d.status === 'unconfirmed')) return false
   if (extractAttachments(msg.body).length > 0) return false
   if (msg.kind === 'question' || msg.kind === 'all') return false
   if (msg.kind === 'note' || msg.kind === 'notice' || msg.kind === 'progress') return true

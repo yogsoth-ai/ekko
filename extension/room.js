@@ -149,7 +149,7 @@ class Room {
         if (this.closed) return
         const item = this.inFlight.get(key)
         if (item?.id === id) {
-          if (status === 'failed') this.inFlight.delete(key)
+          if (status === 'failed' || status === 'unconfirmed') this.inFlight.delete(key)
           else item.status = status
         }
         try { this.history.update(id,target.id,status,reason) }
