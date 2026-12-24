@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="catppuccin-mocha">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%23181825%22%2F%3E%3Ctext%20x%3D%224%22%20y%3D%2223%22%20fill%3D%22%23a6e3a1%22%20font-family%3D%22monospace%22%20font-size%3D%2218%22%20font-weight%3D%22bold%22%3E%26gt%3B_%3C%2Ftext%3E%3C%2Fsvg%3E">
+  <title>Ekko v3 — Discord × Terminal-Native Workbench Prototype</title>
+  <link rel="stylesheet" href="./prototype.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="成员与会话栏">
+      <div class="project-head">
+        <div class="brand-row">
+          <span class="brand-mark">&gt;_</span>
+          <span class="project-name">ekko</span>
+        </div>
+        <span class="daemon-pill" id="daemonPill" title="本地常驻控制面，支持未来无感迁至远端">常驻在线 · 4 协议</span>
+      </div>
+
+      <div class="roster-actions">
+        <button type="button" class="btn-soft" id="openNewBtn">+ 启动 Agent</button>
+        <button type="button" class="btn-soft" id="openWrapBtn">纳管终端 wrap</button>
+      </div>
+
+      <div class="roster-scroll" id="roster"></div>
+
+      <footer class="user-dock">
+        <div class="user-id">
+          <div class="user-avatar">P<span class="presence-dot idle"></span></div>
+          <div>
+            <strong>Pthahnix</strong>
+            <small id="shortcutDockLabel">Ctrl+Enter 发送</small>
+          </div>
+        </div>
+        <div class="dock-btns">
+          <button type="button" id="openShortcutBtn" title="自定义发送快捷键">键位</button>
+          <button type="button" id="openExportBtn" title="一键导出完整频道 Markdown">导出</button>
+          <button type="button" id="openCloseAllBtn" title="批量关闭（保留手动/草稿保护）">全关</button>
+        </div>
+      </footer>
+    </aside>
+
+    <main class="main-pane">
+      <header class="channel-bar">
+        <div class="channel-title">
+          <span class="channel-hash">#</span>
+          <span>ekko-main</span>
+        </div>
+        <span class="channel-sep"></span>
+        <span class="channel-topic" id="channelTopic">单项目主频道 · 控制面 + 原生终端混合驱动</span>
+        <div class="bar-right">
+          <button type="button" class="quick-k" id="openQuickBtn" title="全键盘瞬切会话、终端与消息">Ctrl+K 瞬切</button>
+          <select id="themeSelect" class="theme-select" aria-label="切换 VS Code 主题">
+            <option value="catppuccin-mocha">Catppuccin Mocha</option>
+            <option value="vscode-dark-plus">VS Code Dark+</option>
+            <option value="tokyo-night">Tokyo Night</option>
+            <option value="one-dark-pro">One Dark Pro</option>
+            <option value="vscode-light-plus">VS Code Light+</option>
+          </select>
+          <button type="button" class="view-toggle" id="layoutModeBtn" title="切换 Discord 统一左对齐 / 气泡对照">Discord 流</button>
+          <button type="button" class="view-toggle active" id="toggleDrawerBtn" title="切换右侧原生终端与控制面抽屉">终端抽屉</button>
+        </div>
+      </header>
+
+      <div class="attention-bar" id="attentionBar" hidden>
+        <span id="attentionText"></span>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn-soft" id="jumpAttentionBtn">跳转原终端</button>
+          <button type="button" class="btn-soft" id="resolveAttentionBtn">标记已确认</button>
+        </div>
+      </div>
+
+      <section class="feed" id="feed" aria-label="频道消息流"></section>
+
+      <section class="composer-zone" aria-label="全键盘 Markdown 输入区">
+        <div class="picker" id="picker" hidden></div>
+
+        <div class="reply-banner" id="replyBanner" hidden>
+          <span id="replyBannerText"></span>
+          <button type="button" class="icon-btn" id="clearReplyBtn" title="取消引用 (Esc)">×</button>
+        </div>
+
+        <div class="composer-shell">
+          <div class="composer-top">
+            <button type="button" id="cmdBtn" title="插入斜杠命令">/ 命令</button>
+            <button type="button" id="mentionBtn" title="点名在线成员">@ 成员</button>
+            <button type="button" id="fileBtn" title="插入带双引号的绝对路径">路径</button>
+            <button type="button" id="imgBtn" title="模拟 Alt+V 粘贴截图并内联预览">Alt+V 贴图</button>
+            <button type="button" id="nativeDraftBtn" title="复杂长文一键转原生 VS Code 编辑器">原生起草</button>
+            <div class="audience-group" role="group" aria-label="投递模式">
+              <button type="button" class="audience-btn active" data-mode="auto">自动</button>
+              <button type="button" class="audience-btn" data-mode="note">仅记录</button>
+              <button type="button" class="audience-btn" data-mode="all">全员</button>
+            </div>
+            <span class="delivery-hint" id="deliveryHint"></span>
+          </div>
+
+          <div class="editor-row">
+            <span class="prompt-glyph">›</span>
+            <div class="editor-wrap">
+              <pre id="draftHighlight" aria-hidden="true"></pre>
+              <textarea id="draft" rows="2" spellcheck="false"
+                placeholder="支持完整 Markdown 非预览高亮（# 标题、**加粗**、`行内码`、```ts 代码块）、@点名、/命令、↑↓ 历史"></textarea>
+            </div>
+            <button type="button" class="btn-primary" id="sendBtn">发送</button>
+          </div>
+
+          <div class="composer-foot">
+            <div class="composer-foot-left">
+              <span>非预览纯文本 · 跟随当前 VS Code tokenColors</span>
+              <button type="button" class="shortcut-pill" id="shortcutInlineBtn">Ctrl+Enter 发送 · Enter 换行</button>
+            </div>
+            <span id="cursorMeta">Ln 1, Col 1</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="drawer" id="drawer" aria-label="原生终端与控制面抽屉">
+      <div class="drawer-head">
+        <strong id="drawerAgentTitle" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></strong>
+        <span class="transport-badge hybrid" id="drawerTransport"></span>
+        <button type="button" class="btn-soft" id="popNativeBtn" style="margin-left:auto" title="在 VS Code 原生终端标签页直接聚焦此会话">↗ 原生终端</button>
+      </div>
+      <div class="drawer-tabs">
+        <button type="button" class="drawer-tab active" data-tab="terminal">终端速览 (PTY)</button>
+        <button type="button" class="drawer-tab" data-tab="events">控制面事件流</button>
+      </div>
+      <div class="term-screen" id="termScreen"></div>
+      <div class="term-screen" id="eventScreen" hidden></div>
+      <div class="term-sim-bar">
+        <button type="button" id="simDraftBtn" title="模拟你在原终端敲字未回车：触发 input_guard 但绝不误判 manual">模拟敲草稿</button>
+        <button type="button" id="simSubmitBtn" title="模拟你在原终端回车提交：晋升 manual 手动接管">模拟回车接管</button>
+        <button type="button" id="simHandbackBtn" title="核实空闲空框后交还自动队列">交还自动</button>
+        <button type="button" id="simVtNoiseBtn" title="模拟 ConPTY DA1/DECRPM 协议回包被状态机拦截">注入 VT 回包</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Ctrl+K Quick Switcher -->
+  <dialog id="quickDialog">
+    <div class="modal-head">
+      <span>快速切换 (Ctrl+K)</span>
+      <button type="button" class="icon-btn" data-close="quickDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <input id="quickInput" class="modal-input" type="text" placeholder="搜索 Agent、原生终端、#消息编号、主题或命令（wrap / export / close-all）...">
+      <div class="quick-list" id="quickList"></div>
+    </div>
+  </dialog>
+
+  <!-- Launch New Agent with Visual Codicon Grid -->
+  <dialog id="newDialog">
+    <div class="modal-head">
+      <span>启动新 Agent 会话 (/new)</span>
+      <button type="button" class="icon-btn" data-close="newDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <label style="display:grid;gap:4px;font-size:12px">名称
+          <input id="newName" class="modal-input" value="codex-qa" placeholder="如 codex-qa">
+        </label>
+        <label style="display:grid;gap:4px;font-size:12px">CLI 与驱动通道
+          <select id="newCli" class="modal-input">
+            <option value="codex">Codex 0.180 (app-server + queue)</option>
+            <option value="claude">Claude 2.1 (hooks + stream-json)</option>
+            <option value="claude-ds">Claude → DeepSeek (ANTHROPIC_BASE_URL)</option>
+            <option value="gemini">Gemini 0.74 (ACP + hooks)</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:grid;gap:6px">
+        <input id="iconSearch" class="modal-input" placeholder="搜索可视化 Codicon 图标（例如 terminal / rocket / shield / bug）...">
+        <div class="icon-grid" id="iconGrid"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn-soft" data-close="newDialog">取消</button>
+        <button type="button" class="btn-primary" id="confirmNewBtn">启动并加入频道</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ekko wrap Existing Terminal Adoption -->
+  <dialog id="wrapDialog">
+    <div class="modal-head">
+      <span>纳管人工启动终端 (ekko wrap)</span>
+      <button type="button" class="icon-btn" data-close="wrapDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0;font-size:12.5px;color:var(--fg-muted)">
+        无需从 Ekko 内部重启。用 <code>ekko wrap --name &lt;名称&gt; -- &lt;命令&gt;</code> 启动或接管已有会话，直接兼容 <code>cc 接 ds</code> 等自定义环境变量与原生 TUI 交互。
+      </p>
+      <label style="display:grid;gap:4px;font-size:12px">会话名称
+        <input id="wrapName" class="modal-input" value="manual-cc-ds">
+      </label>
+      <label style="display:grid;gap:4px;font-size:12px">已运行 / 待包装命令
+        <input id="wrapCmd" class="modal-input" value="ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic claude --resume 9f2a">
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn-soft" data-close="wrapDialog">取消</button>
+        <button type="button" class="btn-primary" id="confirmWrapBtn">立即纳管入频道</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Shortcut Customization -->
+  <dialog id="shortcutDialog">
+    <div class="modal-head">
+      <span>发送快捷键设置</span>
+      <button type="button" class="icon-btn" data-close="shortcutDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="radio" name="sendKey" value="ctrl-enter" checked>
+        <span><strong>Ctrl+Enter 发送 / Enter 换行</strong>（默认，适合多行 Markdown 与代码）</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="radio" name="sendKey" value="enter">
+        <span><strong>Enter 发送 / Shift+Enter 换行</strong>（经典聊天室手感）</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="radio" name="sendKey" value="alt-enter">
+        <span><strong>Alt+Enter 发送 / Enter 换行</strong>（避免与外置编辑器冲突）</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn-primary" data-close="shortcutDialog">应用</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Batch Close (/close --all) -->
+  <dialog id="closeAllDialog">
+    <div class="modal-head">
+      <span>批量关闭会话 (/close --all)</span>
+      <button type="button" class="icon-btn" data-close="closeAllDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0;font-size:12.5px;color:var(--fg-muted)" id="closeAllSummary"></p>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+        <input type="checkbox" id="closeAllForce">
+        <span><code>--force</code> 连同手动接管（manual）与草稿保护（input_guard）会话一并关闭</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn-soft" data-close="closeAllDialog">取消</button>
+        <button type="button" class="btn-danger" id="confirmCloseAllBtn">执行批量关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Full-Channel Markdown Export Preview -->
+  <dialog id="exportDialog">
+    <div class="modal-head">
+      <span>导出全量频道记录 (Markdown)</span>
+      <button type="button" class="icon-btn" data-close="exportDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <pre class="export-pre" id="exportPreview"></pre>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn-soft" id="copyExportBtn">复制 Markdown</button>
+        <button type="button" class="btn-primary" id="downloadExportBtn">保存为 .md 文件</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Native VS Code Draft Fallback Simulation -->
+  <dialog id="nativeDraftDialog">
+    <div class="modal-head">
+      <span>原生 VS Code Markdown 编辑器起草 (ekko-draft.md)</span>
+      <button type="button" class="icon-btn" data-close="nativeDraftDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0;font-size:12px;color:var(--fg-muted)">
+        在真实扩展中将打开完整 TextMate + Vim/多光标原生编辑器标签页；保存并按发送即可回传频道。
+      </p>
+      <textarea id="nativeDraftArea" class="modal-input" rows="10"></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn-soft" id="syncDraftBackBtn">回填到输入框</button>
+        <button type="button" class="btn-primary" id="sendNativeDraftBtn">直接发送到频道</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Image Lightbox -->
+  <dialog id="lightboxDialog">
+    <div class="modal-head">
+      <span id="lightboxTitle">附件预览</span>
+      <button type="button" class="icon-btn" data-close="lightboxDialog">×</button>
+    </div>
+    <div class="modal-body">
+      <img id="lightboxImg" class="lightbox-img" alt="附件大图">
+      <code id="lightboxPath" style="font-size:11.5px;color:var(--fg-muted);word-break:break-all"></code>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="./prototype-markdown.js"></script>
+  <script src="./prototype.js"></script>
+</body>
+</html>

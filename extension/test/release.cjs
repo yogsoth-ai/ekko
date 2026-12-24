@@ -52,4 +52,9 @@ test('the three release archives work without the checkout or a global Ekko inst
   }
   assert.deepEqual(fs.readFileSync(path.join(tmp, 'ekko-chat/scripts/ekko.cjs')), fs.readFileSync(path.join(ext, 'skills/ekko-chat/scripts/ekko.cjs')))
   assert.ok(!fs.existsSync(path.join(ext, 'test')))
+  for (const file of ['driver.js','routing.js','media/chat.js','media/accent.css','daemon-entry.js']) {
+    assert.deepEqual(fs.readFileSync(path.join(ext,file)), fs.readFileSync(path.join(__dirname,'..',file)))
+  }
+  const attach = 'ekko-chat/scripts/ekko-attach.cjs'
+  assert.deepEqual(fs.readFileSync(path.join(tmp,attach)),fs.readFileSync(path.join(ext,'skills',attach)))
 })

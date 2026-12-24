@@ -43,7 +43,8 @@
 
   function label(agent) {
     $('terminalName').textContent = agent.name
-    $('terminalState').textContent = agent.state === 'manual' ? '手动接管' : '输入即接管'
+    $('terminalState').textContent = agent.state === 'manual' ? '手动接管'
+      : agent.state === 'input_guard' ? '输入保护' : '输入时暂停投递'
   }
 
   window.addEventListener('ekko-open', ({ detail: { id } }) => {
@@ -143,7 +144,17 @@
       else if (active) post({ type: 'nativeInput', id: active.id, data: active.pasteImage })
     }, true)
     target.addEventListener('paste', event => {
-      const image = Array.from(event.clipboardData.files).find(file => file.type === 'image/png')
+      const transfer = event.clipboardData
+      if (!transfer) return
+      // Chromium exposes neither files nor types for Windows PNG without CF_DIB.
+      if (event.isTrusted && navigator.platform === 'Win32' && !transfer.types.length && !transfer.files.length) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (native && !active) return
+        post({ type: 'clipboard', destination, pngOnly: true, id: native ? active.id : undefined })
+        return
+      }
+      const image = Array.from(transfer.files).find(file => file.type === 'image/png')
       if (!image) return
       event.preventDefault()
       event.stopPropagation()

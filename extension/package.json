@@ -3,7 +3,7 @@
   "displayName": "Ekko",
   "publisher": "yogsoth-ai",
   "description": "Coordinate independent Codex, Claude Code and Gemini sessions in your project's terminals.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -41,6 +41,41 @@
         "command": "ekko.release",
         "title": "Return Terminal to Agent",
         "category": "Ekko"
+      },
+      {
+        "command": "ekko.sendDraft",
+        "title": "Send Draft",
+        "category": "Ekko"
+      },
+      {
+        "command": "ekko.editDraft",
+        "title": "Edit Draft in Editor",
+        "category": "Ekko"
+      },
+      {
+        "command": "ekko.restoreDraft",
+        "title": "Return Draft to Channel",
+        "category": "Ekko"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "ekko.sendDraft",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "activeWebviewPanelId == 'ekko.channel' && ekko.composerReady && ekko.useHostSendKey"
+      },
+      {
+        "command": "ekko.editDraft",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "activeWebviewPanelId == 'ekko.channel' && ekko.composerReady"
+      },
+      {
+        "command": "ekko.restoreDraft",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
+        "when": "editorTextFocus && ekko.draftEditorActive"
       }
     ]
   },

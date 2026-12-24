@@ -104,7 +104,7 @@ function startTerminal(api,extensionRoot,pipe,agent,identity,changed,remove) {
     })
     return {
       session,driver:session.driver,view,
-      get detail(){return session.driver.state==='blocked'?'打开终端检查确认、登录或未识别的输入框':''},
+      get detail(){return session.driver.detail},
       show:view.show,rename:view.rename,close:()=>session.close(),dispose:()=>session.dispose()
     }
   } catch(error) {

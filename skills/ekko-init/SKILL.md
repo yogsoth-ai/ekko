@@ -14,7 +14,7 @@ From PowerShell, replace both sample paths before running the command.
 node 'C:\Skills\ekko-init\scripts\init.cjs' --root 'D:\My Project'
 ```
 
-The script downloads `SHA256SUMS` and `ekko-win32-x64.vsix` from [v2.0.0](https://github.com/yogsoth-ai/ekko/releases/tag/v2.0.0), verifies the VSIX, installs it with the VS Code CLI and checks the installed version. For offline setup, append `--from 'D:\Release'` pointing to a trusted folder containing both files from the same release. For an isolated test, set both `EKKO_USER_DATA_DIR` and `EKKO_EXTENSIONS_DIR` to disposable absolute paths for this process.
+The script downloads `SHA256SUMS` and `ekko-win32-x64.vsix` from [v2.1.0](https://github.com/yogsoth-ai/ekko/releases/tag/v2.1.0), verifies the VSIX, installs it with the VS Code CLI and checks the installed version. For offline setup, append `--from 'D:\Release'` pointing to a trusted folder containing both files from the same release. For an isolated test, set both `EKKO_USER_DATA_DIR` and `EKKO_EXTENSIONS_DIR` to disposable absolute paths for this process.
 
 Report any nonzero exit with the exact error. Preserve existing databases, journal files and ignore rules. A successful run creates or reuses `channel/ekko.db` and adds database ignore rules to `channel/.gitignore`. Report the project path and which of `codex`, `claude` and `gemini` are missing from PATH. The check covers executable discovery only. Each CLI needs its own sign-in before use.
 

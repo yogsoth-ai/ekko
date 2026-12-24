@@ -6,19 +6,19 @@ const {Terminal} = require('@xterm/headless')
 const {SerializeAddon} = require('@xterm/addon-serialize')
 const {Driver,classify,interrupt} = require('./driver')
 
-// VS Code's xterm may answer CLI capability probes before its tab is visible.
-// Match only complete replies. A key or paste in the same chunk must still take over.
-const terminalReplies = /^(?:\x1b(?:\[(?:[IO]|\??\d+;\d+R|[?>][\d;]+c|\?\d+u)|P>\|xterm\.js\([\w.+-]+\)\x1b\\))+$/
+const {TerminalReplies} = require('./terminal-replies')
 
 class Session extends EventEmitter {
   constructor(cli, {file,args,cwd,env,initialTask}, changed) {
     super()
     this.cli=cli
+    this.changed=changed
     this.screen=new Terminal({cols:110,rows:32,scrollback:1500,allowProposedApi:true})
     this.serial=new SerializeAddon()
     this.screen.loadAddon(this.serial)
     this.writeId=0
     this.driver=new Driver(cli,(data,ack)=>this.write(data,ack),changed,{initialTask})
+    this.replies=new TerminalReplies(data=>this.driver.input(data))
     this.screen.onData(d=>this.write(d))
     this.worker=fork(path.join(__dirname,'pty-worker.js'),[],{
       execPath:process.versions.electron ? require('./launch').nodePath() : process.execPath,
@@ -40,17 +40,19 @@ class Session extends EventEmitter {
       if (message.exitCode !== undefined) this.finish(this.failure || (message.exitCode?'CLI 退出码 '+message.exitCode:''))
       if (message.data) {
         const chunk = message.data
+        const inputEpoch=this.driver.inputEpoch
         const seq=this.revision=(this.revision||0)+1
         this.screen.write(chunk,()=>{
           if(this.done) return
           this.emit('data',chunk)
-          if(this.revision!==seq) return
+          if(this.revision!==seq || this.driver.inputEpoch!==inputEpoch) return
           const buffer=this.screen.buffer.active
           const lines=[]
           for(let i=0;i<this.screen.rows;i++) lines.push(buffer.getLine(buffer.baseY+i)?.translateToString(true)||'')
           const text=lines.join('\n')
           const frame=classify(cli,text,buffer.cursorY)
-          if(this.closing && frame==='idle' && !this.quitSent) this.quit()
+          this.lastFrame=frame
+          if(this.closing && !this.closeFailed && frame==='idle' && !this.quitSent) this.quit()
           else if(!this.closing) this.driver.screen(frame,text)
         })
       }
@@ -73,8 +75,7 @@ class Session extends EventEmitter {
   }
   input(data) {
     if (this.closing || this.done || typeof data!=='string') return
-    if (terminalReplies.test(data)) return
-    this.driver.input(data)
+    this.replies.push(data)
   }
   resize(cols,rows) {
     if (this.done || !Number.isInteger(cols) || !Number.isInteger(rows)) return
@@ -89,14 +90,29 @@ class Session extends EventEmitter {
     this.write('/exit\r')
   }
   close() {
-    if(this.done || this.closing) return
+    if (this.done || this.closing) return
     const state=this.driver.state
     this.closing=true
     this.driver.end()
-    if (state==='idle') this.quit()
+    this.beginClose(state)
+  }
+  retryClose(force=false) {
+    if (this.done || !this.closeFailed) throw Error('会话未处于关闭失败状态')
+    this.closeFailed=false
+    this.changed()
+    this.beginClose(this.lastFrame,force)
+  }
+  beginClose(state,force=false) {
+    this.quitSent=force
+    const action=force ? 'stop' : state==='idle' ? 'quit' : state==='busy' ? 'interrupt' : 'wait'
+    this.timer=setTimeout(()=>{
+      this.closeFailed=true
+      console.warn(JSON.stringify({event:'close_failed',cli:this.cli,pid:this.pid,action,timeoutMs:4000}))
+      this.changed()
+    },4000)
+    if (force) this.send({type:'stop'})
+    else if (state==='idle') this.quit()
     else if (state==='busy') this.write(interrupt(this.cli))
-    else return this.dispose()
-    this.timer=setTimeout(()=>this.dispose(),4000)
   }
   dispose() {
     if (this.done) return
@@ -109,6 +125,7 @@ class Session extends EventEmitter {
     this.receipt=null
     clearTimeout(this.timer)
     this.driver.end()
+    this.replies.dispose()
     this.screen.dispose()
     if (this.worker.connected) this.worker.disconnect()
     this.emit('exit',reason)
