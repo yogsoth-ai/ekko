@@ -46,10 +46,12 @@
 
   function confirmAction(type, agent, command = '') {
     const release = type === 'release'
-    const action = release ? '交还终端' : '关闭会话'
+    const force = type === 'forceClose'
+    const action = release ? '交还终端' : force ? '强制结束' : type === 'retryClose' ? '重试关闭' : '关闭会话'
     $('confirmTitle').textContent = action + ' · ' + agent.name
     $('confirmText').textContent = release
       ? '请确认原终端的输入框已清空。交还后将恢复自动投递，之前的消息不会补发。'
+      : force ? '将强制结束该终端进程，未保存的工作可能丢失。'
       : '将结束该会话的进程并关闭对应的终端。频道记录会保留。'
     $('proceed').textContent = release ? '已清空，交还' : action
     $('confirm').querySelector('form').onsubmit = event => {
@@ -82,6 +84,17 @@
     open.append(icon(agent.icon), info)
     row.append(open)
     const actions = el('div', '', 'tools')
+    if (state === 'close_failed') {
+      for (const [type, label] of [['retryClose','重试关闭'],['forceClose','强制结束']]) {
+        const control = button(label + ' ' + name, () => confirmAction(type, agent))
+        control.textContent = label
+        control.className = 'release'
+        row.append(control)
+      }
+      open.disabled = true
+      if (detail) row.append(el('small', detail, 'detail'))
+      return row
+    }
     if (state !== 'external') {
       const native = button('打开 ' + name + ' 的内嵌终端', () => {
         window.dispatchEvent(new CustomEvent('ekko-open', { detail: { id } }))

@@ -301,6 +301,18 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     assert.deepEqual(await run('sent'), [])
     assert.equal(await run('findElement("#draft").value'), '/unknown')
   })
+  await t.test('failed close requires confirmation for retry and force by session ID', async () => {
+    await host({ ...room, agents: room.agents.map(a => a.id === 'b' ? { ...a, state: 'close_failed' } : a) })
+    await run('sent.splice(0)')
+    for (const [label, type] of [['重试关闭', 'retryClose'], ['强制结束', 'forceClose']]) {
+      await click('button[aria-label^="' + label + ' "]')
+      assert.deepEqual(await run('sent'), [])
+      if (type === 'forceClose') assert.match(await run('findElement("#confirm").innerText'), /未保存/)
+      await click('#proceed')
+      assert.deepEqual(await run('sent.splice(0)'), [{ type, id:'b' }])
+    }
+    await host(room)
+  })
   await t.test('filters closing agents live in open pickers, commands and hints, highlights code and picks icons', async () => {
     await host(room)
     await draft('@')
