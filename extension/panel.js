@@ -5,24 +5,32 @@ const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
 function attachPanel(api,panel,room) {
   let current, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
-  const loaded=new Set(), changed=new Set()
+  let loaded=new Set()
+  const changed=new Set()
   const receipt=id=>{if(loaded.has(id)) changed.add(id)}
   room.history.on('receipt',receipt)
-  function postPage(page) {
-    for(const message of page.messages) loaded.add(message.id)
-    return send(page)
+  async function postPage(page,updates=[]) {
+    const view=loaded
+    const posted=await send(page)
+    if(disposed || view!==loaded) return
+    if(posted===false) {
+      for(const id of updates) changed.add(id)
+      return
+    }
+    for(const message of page.messages) view.add(message.id)
   }
   function refresh() {
     if(disposed || room.closed) return
     const state=room.state()
     // The webview updates existing receipts by ID only on state messages.
-    for(const message of state.messages) changed.delete(message.id)
-    if(changed.size) {
-      const older=room.history.byIds('human',[...changed])
-      state.messages=older.concat(state.messages)
+    const updates=[...changed]
+    if(updates.length) {
+      const recent=new Set(state.messages.map(message=>message.id))
+      const older=updates.filter(id=>!recent.has(id))
+      if(older.length) state.messages=room.history.byIds('human',older).concat(state.messages)
       changed.clear()
     }
-    return postPage(state)
+    return postPage(state,updates)
   }
   function detach() {
     if(!current) return
@@ -70,7 +78,7 @@ function attachPanel(api,panel,room) {
     try {
       switch(req?.type) {
         case 'ready':
-          loaded.clear()
+          loaded=new Set()
           changed.clear()
           return refresh()
         case 'openNative': return open(req)

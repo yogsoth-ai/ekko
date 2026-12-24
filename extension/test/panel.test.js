@@ -83,6 +83,28 @@ test('refresh coalesces loaded receipts outside the latest 60 without appending 
   assert.equal(room.history.listenerCount('receipt'),0)
 })
 
+test('only accepted pages get updates and a dropped receipt is retried on refresh',async()=>{
+  const {send,refresh,sent,room,panel}=harness()
+  room.state=()=>({type:'state',messages:[{id:3}]})
+  room.dispatch=()=>({type:'history',messages:[{id:2}]})
+  room.history.byIds=()=>[{id:2}]
+  await send({type:'ready'})
+  const post=panel.webview.postMessage
+  panel.webview.postMessage=async()=>false
+  await send({type:'history',before:3})
+  panel.webview.postMessage=post
+  room.history.emit('receipt',2)
+  await refresh()
+  assert.deepEqual(sent.at(-1).messages,[{id:3}])
+  await send({type:'history',before:3})
+  room.history.emit('receipt',2)
+  panel.webview.postMessage=async()=>false
+  await refresh()
+  panel.webview.postMessage=post
+  await refresh()
+  assert.deepEqual(sent.at(-1).messages,[{id:2},{id:3}])
+})
+
 test('the owner receives history and data errors',async()=>{
   const {send,sent}=harness()
   await send({type:'ready'})
