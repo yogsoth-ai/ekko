@@ -1,5 +1,6 @@
 'use strict'
 
+;(() => {
 const PINNED_ICONS = [
   'terminal', 'terminal-powershell', 'terminal-bash', 'terminal-cmd', 'terminal-linux', 'terminal-tmux',
   'code', 'beaker', 'bug', 'rocket', 'sparkle', 'hubot', 'copilot', 'robot', 'chip', 'circuit-board',
@@ -80,3 +81,4 @@ function renderIconGrid(container, allIcons, state, onSelect, doc = document) {
 const api = { PINNED_ICONS, filterIcons, renderIconGrid }
 if (typeof module !== 'undefined') module.exports = api
 if (typeof window !== 'undefined') window.ekkoIconPicker = api
+})()

@@ -1,5 +1,6 @@
 'use strict'
 
+;(() => {
 const INACTIVE_STATES = new Set(['closing', 'close_failed'])
 const SEND_MODES = new Set(['ctrlEnter', 'enter'])
 
@@ -82,3 +83,4 @@ const api = {
 }
 if (typeof module !== 'undefined') module.exports = api
 if (typeof window !== 'undefined') window.ekkoComposer = api
+})()

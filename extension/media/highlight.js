@@ -1,5 +1,6 @@
 'use strict'
 
+;(() => {
 const FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})([^\n]*)$/
 
 const KEYWORDS = {
@@ -172,3 +173,4 @@ function renderHighlighted(source, doc, options = {}) {
 const api = { normalizeLang, parseFencedBlocks, tokenizeCode, renderHighlighted }
 if (typeof module !== 'undefined') module.exports = api
 if (typeof window !== 'undefined') window.ekkoHighlight = api
+})()
