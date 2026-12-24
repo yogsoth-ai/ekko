@@ -37,7 +37,8 @@ function describeDelivery(body, agents, mentionsFn, pending = false, mode = '') 
   if (names.size) return '定向 · ' + names.size + ' 位'
   if (mode === 'note') return '公开记录 · 不唤醒'
   if (!active.length) return '仅记录 · 当前无在线成员'
-  return mode === 'all' ? '广播 · 会打断工作中的收件人' : '公开 · 最多唤醒 1 位'
+  if (mode === 'queue') return '广播 · 忙时排队'
+  return mode === 'all' ? '广播 · 忙时跳过' : '公开 · 最多唤醒 1 位'
 }
 
 function resolveSendKey(event, mode = 'ctrlEnter') {

@@ -155,7 +155,14 @@ button:disabled { opacity: .45; cursor: default; }
 }
 .row:hover, .row:focus-within { background: var(--vscode-list-hoverBackground, #20272f); }
 .member { justify-content: flex-start; text-align: left; min-width: 0; gap: 10px; }
+.member[draggable="true"] { cursor: grab; }
+.member[draggable="true"]:active { cursor: grabbing; }
 .member .codicon { color: var(--tint); font-size: 20px; }
+::highlight(ekko-priority) {
+  color: var(--vscode-badge-foreground, #fff);
+  background-color: var(--vscode-badge-background, #28548a);
+  text-decoration: underline;
+}
 .member span { min-width: 0; }
 .member strong, .member small {
   display: block;

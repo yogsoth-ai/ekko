@@ -14,13 +14,14 @@ test('the Webview allows only local styles, fonts and its own fresh script nonce
   const assets = Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), match => match[1])
   assert.ok(assets.every(asset => asset.startsWith('https://vscode-resource.test/demo%20folder/ekko/')))
   assert.deepEqual(
-    assets.filter(asset => /\/(chat\.js|chat\.css|codicon\.css|highlight\.js|icon-picker\.js|composer-helpers\.js)$/.test(asset)).sort(),
+    assets.filter(asset => /\/(chat\.js|chat\.css|codicon\.css|highlight\.js|icon-picker\.js|composer-helpers\.js|priority\.js)$/.test(asset)).sort(),
     [
       'https://vscode-resource.test/demo%20folder/ekko/media/chat.css',
       'https://vscode-resource.test/demo%20folder/ekko/media/chat.js',
       'https://vscode-resource.test/demo%20folder/ekko/media/composer-helpers.js',
       'https://vscode-resource.test/demo%20folder/ekko/media/highlight.js',
       'https://vscode-resource.test/demo%20folder/ekko/media/icon-picker.js',
+      'https://vscode-resource.test/demo%20folder/ekko/media/priority.js',
       'https://vscode-resource.test/demo%20folder/ekko/node_modules/@vscode/codicons/dist/codicon.css',
     ]
   )

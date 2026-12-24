@@ -14,3 +14,6 @@
 /.gemini/settings.json
 /.gemini/skills/
 AGENTS.md
+
+# Local department records
+/department/

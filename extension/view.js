@@ -61,13 +61,15 @@ function render(webview, extensionUri) {
           <div class="actions">
             <button id="slash">/ 命令</button>
             <button id="at">@ 选人</button>
+            <button id="priority" title="拖入成员或按 Ctrl+Shift+U 选择加急对象" aria-keyshortcuts="Control+Shift+U">加急</button>
             <button id="pickFile" title="插入文件路径" aria-label="插入文件路径"><i aria-hidden="true" class="codicon codicon-file"></i></button>
             <button id="pickFolder" title="插入目录路径" aria-label="插入目录路径"><i aria-hidden="true" class="codicon codicon-folder-opened"></i></button>
             <button id="pasteImage" title="粘贴剪贴板图片 (Alt+V)" aria-label="粘贴剪贴板图片"><i aria-hidden="true" class="codicon codicon-file-media"></i></button>
             <select id="audience" aria-label="投递方式">
               <option value="">自动</option>
               <option value="note">仅记录</option>
-              <option value="all">全员</option>
+              <option value="all">广播 · 忙时跳过</option>
+              <option value="queue">广播 · 忙时排队</option>
             </select>
             <small id="hint"></small>
           </div>
@@ -140,6 +142,7 @@ function render(webview, extensionUri) {
     </form>
   </dialog>
   <script nonce="${nonce}" src="${asset('media/mentions.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/priority.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/highlight.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/icon-picker.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/composer-helpers.js')}"></script>

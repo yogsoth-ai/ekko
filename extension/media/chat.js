@@ -12,6 +12,8 @@
     interrupting: '打断中', submitting: '提交中', blocked: '暂停投递', closing: '关闭中', close_failed: '未确认退出', external: '外部会话',
   }
   const { renderHighlighted } = window.ekkoHighlight || {}
+  const { markers, deletion } = window.ekkoPriority
+  const agentType = 'application/x-ekko-agent'
   const { renderIconGrid } = window.ekkoIconPicker || {}
   const { normalizeSendMode, selectableAgents, describeDelivery, resolveSendKey, shortcutFooter, shouldGroupMessage } = window.ekkoComposer || {}
 
@@ -76,6 +78,14 @@
     const specs = [model, effort === 'auto' && cli === 'gemini' ? '推理自动' : effort].filter(Boolean).join(' · ')
     const access = state === 'external' ? '' : launchMode(cli)
     const details = [label, specs, access, detail].filter(Boolean)
+    open.draggable = !['closing', 'close_failed'].includes(state)
+    if (open.draggable) {
+      open.ondragstart = event => {
+        event.dataTransfer.setData(agentType, id)
+        event.dataTransfer.effectAllowed = 'copy'
+      }
+      details.push('拖入输入框以加急')
+    }
     open.title = [open.title, ...details].join('\n')
     open.setAttribute('aria-label', [name, ...details, '打开原终端'].join('，'))
     info.append(el('strong', name), el('small', label, state))
@@ -128,7 +138,7 @@
   }
 
   const receipts = {
-    manual: '手动接管，未投递', failed: '未投递', pending: '投递中', queued: '已排队',
+    manual: '手动接管，未投递', failed: '未投递', pending: '投递中', queued: '已排队', skipped: '已跳过',
     submitted: '已提交', delivered: '已送达', working: '已开始处理', interrupting: '打断中',
   }
 
@@ -251,6 +261,27 @@
     const value = draft.value
     const trailing = value.endsWith('\n') ? value + ' ' : value
     draftHighlight.replaceChildren(renderHighlighted(trailing, document))
+    if (window.CSS?.highlights) {
+      const tags = markers(value)
+      const ranges = []
+      const walker = document.createTreeWalker(draftHighlight, NodeFilter.SHOW_TEXT)
+      let offset = 0
+      let index = 0
+      for (let node = walker.nextNode(); node && index < tags.length; node = walker.nextNode()) {
+        const limit = offset + node.length
+        while (index < tags.length && tags[index].start < limit) {
+          const tag = tags[index]
+          const range = document.createRange()
+          range.setStart(node, Math.max(0, tag.start - offset))
+          range.setEnd(node, Math.min(node.length, tag.end - offset))
+          ranges.push(range)
+          if (tag.end > limit) break
+          index++
+        }
+        offset = limit
+      }
+      CSS.highlights.set('ekko-priority', new Highlight(...ranges))
+    }
     draftHighlight.scrollTop = draft.scrollTop
     draftHighlight.scrollLeft = draft.scrollLeft
   }
@@ -521,8 +552,47 @@
 
   $('at').onclick = () => insertMention('')
 
+  function insertPriority(agent) {
+    if (!agent || ['closing', 'close_failed'].includes(agent.state)) return showError('该成员已离线或正在关闭')
+    draft.focus()
+    draft.setRangeText('**<' + agent.name + '>**', draft.selectionStart, draft.selectionEnd, 'end')
+    draft.dispatchEvent(new Event('input'))
+  }
+
+  function choosePriority() {
+    draft.focus()
+    const agents = selectableAgents(room?.agents)
+    if (!agents.length) return showError('暂无可加急的会话')
+    showChoices(agents.map(agent => [agent.name, '加急 · ' + states[agent.state],
+      () => insertPriority(room.agents.find(a => a.id === agent.id))]))
+  }
+
+  $('priority').onclick = choosePriority
+  draft.addEventListener('drop', event => {
+    const id = event.dataTransfer.getData(agentType)
+    if (!id) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    insertPriority(room.agents.find(a => a.id === id))
+  })
+
+  function priorityError(body, tags) {
+    if (!tags.length) return ''
+    if ($('audience').value === 'note') return '仅记录不能加急'
+    if (!mentions(body).next().done) return '请分开发送 @ 定向消息与加急广播'
+    const active = selectableAgents(room?.agents)
+    const missing = tags.find(tag => !active.some(agent => agent.name === tag.name))
+    return missing ? '加急对象不可用 · ' + missing.name : ''
+  }
+
   function deliveryHint(body) {
-    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending, $('audience').value)
+    const mode = $('audience').value
+    const tags = markers(body)
+    if (!pending && tags.length) {
+      return priorityError(body, tags) || '广播 · 加急 ' + [...new Set(tags.map(tag => tag.name))].join('、') +
+        (mode === 'queue' ? ' · 其余忙时排队' : ' · 其余忙时跳过')
+    }
+    if (describeDelivery) return describeDelivery(body, room?.agents, mentions, !!pending, mode)
     if (pending) return '等待频道确认…'
     if (body.trimStart().startsWith('/')) return '会话操作'
     return '请核对投递方式'
@@ -569,11 +639,18 @@
     if (!room || !body || pending) return
     $('notice').hidden = true
     if (body.startsWith('/')) return invoke(draft.value)
-    const kind = $('audience').value
+    const mode = $('audience').value
+    const tags = markers(body)
+    const error = priorityError(body, tags)
+    if (error) return showError(error)
+    const kind = mode === 'queue' || tags.length ? 'all' : mode
     if (kind && !mentions(body).next().done) return showError('点名时请选自动。引用名字请用反引号。')
     pending = { body, draft: draft.value, after: room.messages.at(-1)?.id || 0 }
     updateInput()
-    post(kind ? { type: 'say', body, kind } : { type: 'say', body })
+    const request = { type: 'say', body }
+    if (kind) request.kind = kind
+    if (mode === 'queue') request.queueBusy = true
+    post(request)
   }
 
   $('go').onclick = send
@@ -590,7 +667,21 @@
   }
   draft.onkeydown = event => {
     if (event.isComposing || event.keyCode === 229) return
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'u') {
+      event.preventDefault()
+      if (!event.repeat) choosePriority()
+      return
+    }
     const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+    if (plain && ['Backspace', 'Delete'].includes(event.key) && draft.selectionStart === draft.selectionEnd) {
+      const tag = deletion(draft.value, draft.selectionStart, event.key)
+      if (tag) {
+        event.preventDefault()
+        draft.setRangeText('', tag.start, tag.end, 'end')
+        draft.dispatchEvent(new Event('input'))
+        return
+      }
+    }
     if (plain && choices.length && ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) {
       event.preventDefault()
       if (event.key === 'Escape') showChoices([])
