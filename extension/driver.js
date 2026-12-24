@@ -160,6 +160,14 @@ class Driver {
           }
         }
       } else if (p.phase==='paste') {
+        // Ignore approval words inside our own paste, but never submit through
+        // a prompt above the composer. The footer is checked by composer().
+        if (this.cli==='claude' && modal) {
+          const lines = text.trimEnd().split(/\r?\n/)
+          const start = lines.findLastIndex(line=>/^\s*❯/.test(line))
+          if (start < 0 || approval.test(lines.slice(0,start).slice(-12).join('\n')))
+            return this.cancel('输入框需要确认')
+        }
         if (matchesDraft(this.cli,text,p.text)) {
           if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
@@ -175,8 +183,8 @@ class Driver {
           // A repaint can expose only the beginning of our paste. Wait for
           // the whole composer before sending Enter, keeping the original deadline.
           const draft = frame==='blocked' && composer(this.cli,text)
-          const partial = this.cli==='claude' && draft && p.text.startsWith(draft)
-          if (modal || (draft && !partial)) this.cancel('无法确认粘贴内容')
+          const partial = this.cli==='claude' && draft && compact(p.text).startsWith(compact(draft))
+          if (!partial && (modal || draft)) this.cancel('无法确认粘贴内容')
         }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
