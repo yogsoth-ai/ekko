@@ -6,7 +6,7 @@ const { normalizeInput } = require('./history')
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
 const passiveKinds = new Set(['note', 'notice', 'progress'])
 const questionKinds = new Set(['question', 'lookup'])
-const unavailableStates = new Set(['starting', 'closing', 'blocked', 'manual'])
+const unavailableStates = new Set(['starting', 'closing', 'blocked', 'manual', 'input_guard'])
 
 function explicitTargets(body, senderId, members) {
   const byName = new Map([...members, owner].map(agent => [agent.name, agent]))
@@ -167,6 +167,7 @@ class SoftQueue {
 
     const state = driver.state
     if (state === 'manual') return notify('failed', '手动接管')
+    if (state === 'input_guard') return notify('failed', '输入保护')
     if (state === 'closing') return notify('failed', '会话已退出')
     if (state === 'blocked' || state === 'starting') return notify('failed', '会话尚未就绪')
 
@@ -185,6 +186,7 @@ class SoftQueue {
     if (!list || !list.length) return
     const state = driver.state
     if (state === 'manual') return this.failAll(agentId, '手动接管')
+    if (state === 'input_guard') return this.failAll(agentId, '输入保护')
     if (state === 'closing') return this.failAll(agentId, '会话已退出')
     if (state !== 'idle') return
     const next = list.shift()

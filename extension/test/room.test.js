@@ -87,6 +87,25 @@ test('only the channel owner can issue a USER request, including after a peer ha
   assert.equal(room.state().messages.at(-1).deliveries[0].status,'failed')
 })
 
+test('input protection rejects peer close and drops queued and incoming messages',t=>{
+  const {room,peers,spawn}=project(t)
+  const a=spawn('A'), b=spawn('B')
+  const {driver,writes}=peers[1]
+  const say=()=>room.dispatch(a.id,{type:'say',body:'@B review'})
+  driver.screen('busy')
+  say()
+  assert.equal(room.softQueue.size(b.id),1)
+  // Exercise the room boundary independently of the CLI's input detection.
+  Object.defineProperty(driver,'state',{value:'input_guard',configurable:true})
+  driver.changed()
+  assert.throws(()=>room.dispatch(a.id,{type:'close',id:b.id}),/输入保护/)
+  say()
+  assert.deepEqual(room.state().messages.map(m=>m.deliveries[0].reason),['输入保护','输入保护'])
+  delete driver.state
+  driver.screen('idle')
+  assert.deepEqual(writes,[])
+})
+
 test('targeting, user-only reporting, broadcast, stale identity rejection, and no automatic retry',t=>{
   const {room,peers,spawn}=project(t)
   const a=spawn('A'), b=spawn('B','claude'), c=spawn('C','codex')
