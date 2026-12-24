@@ -130,11 +130,11 @@
     const item = el('article', '', cls)
     item.dataset.id = message.id
     const meta = el('div', '', 'metadata')
-    const tag = el('span', '#' + message.id, 'msg-id')
+    meta.dataset.id = message.id
     const name = el('b', message.author)
     const stamp = el('time', message.stamp)
-    if (mine) meta.append(tag, name, stamp)
-    else meta.append(icon(message.icon), name, stamp, tag)
+    if (mine) meta.append(name, stamp)
+    else meta.append(icon(message.icon), stamp, name)
 
     const body = el('p')
     if (renderHighlighted) {

@@ -327,7 +327,7 @@ article.grouped { margin-top: -15px; margin-bottom: 14px; }
 article.grouped .metadata { opacity: .6; font-size: 11px; }
 article.grouped .metadata b, article.grouped .metadata i { display: none; }
 article.grouped:hover .metadata { opacity: 1; }
-.msg-id { font-size: 11px; color: var(--dim); opacity: .75; }
+.metadata::after { content: "#" attr(data-id); font-size: 11px; color: var(--dim); opacity: .75; }
 .member .input_guard { color: var(--amber); }
 .member .close_failed { color: var(--vscode-errorForeground, #f48771); }
 #problem, .member .elevated { color: var(--amber); }
