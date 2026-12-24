@@ -13,7 +13,7 @@ const clients = new Map([
 function createAdapter(cli, options) {
   const {command,cwd,env,lease,generation,onReceipt,spawn=spawnChild,timeout=60000} = options
   const client = clients.get(cli)
-  if (!client || !isAbsolute(cwd) || !Array.isArray(command.prefix)) throw Error('invalid launch')
+  if (!client || typeof onReceipt !== 'function' || !isAbsolute(cwd) || !Array.isArray(command.prefix)) throw Error('invalid launch')
   lease.check(generation)
   let state = 'starting', sessionId, active, timer, serial = 0, buffer = ''
   const seen = new Set()
@@ -42,8 +42,7 @@ function createAdapter(cli, options) {
   }
   function write(frame) {
     const data = JSON.stringify(frame)+'\n'
-    lease.check(generation)
-    if (state === 'closed' || state === 'blocked') throw Error('control unavailable')
+    if (!current() || state === 'closed' || state === 'blocked') return
     try { child.stdin.write(data) } catch { stop() }
   }
   function ready(id) {
@@ -54,6 +53,7 @@ function createAdapter(cli, options) {
   }
   const wire = client({options,nextId,write,ready,receipt,finish,stop,
     get active() { return active },get sessionId() { return sessionId }})
+  lease.claim(generation)
   const child = spawn(command.file,[...command.prefix,...wire.args],{cwd,env,shell:false,windowsHide:true})
   child.on('error',stop).on('close',stop)
   child.stdin.on('error',stop)
@@ -67,6 +67,7 @@ function createAdapter(cli, options) {
     if (buffer.length > 1024*1024) return stop()
     for (const line of lines) {
       if (!current() || state === 'closed' || state === 'blocked') return
+      if (line.length > 1024*1024) return stop()
       if (!line.trim()) continue
       let frame
       try { frame = JSON.parse(line) } catch { return stop() }

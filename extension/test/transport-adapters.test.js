@@ -295,3 +295,28 @@ test('wrap rejects retroactive adoption and malformed invocations', () => {
   assert.throws(()=>wrap.registrationFrame(process.cwd(),7,{pid:44}))
   assert.equal(wrap.registrationFrame(process.cwd(),7).sessionId,null)
 })
+
+test('takeover during a working receipt discards a deferred interrupt without throwing', () => {
+  const f = codex()
+  f.adapter.interrupt(7)
+  f.reply({turn:{id:'one'}})
+  f.receipts.push = ()=>f.lease.observe('input')
+  assert.doesNotThrow(()=>f.send(turn('started')))
+  assert.equal(f.frames.length,4)
+  assert.equal(f.adapter.state,'revoked')
+})
+
+test('a generation cannot launch two writers or reuse a closed binding', () => {
+  const lease = createLease(7)
+  const f = fixture('claude',{lease})
+  assert.throws(()=>fixture('claude',{lease}))
+  f.adapter.close()
+  assert.throws(()=>fixture('claude',{lease}))
+  lease.observe('input')
+  lease.handback(8,{state:'idle',approval:false,writerReleased:true})
+  const g = fixture('claude',{lease,generation:9})
+  assert.throws(()=>f.adapter.prompt(9,1,'stale'))
+  assert.throws(()=>g.adapter.prompt(7,1,'stale'))
+  g.adapter.prompt(9,1,'current')
+  assert.equal(g.frames.length,1)
+})
