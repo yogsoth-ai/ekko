@@ -10,9 +10,9 @@ test('discard only terminal responses at every split, including ST across chunks
     for (let i=0;i<=response.length;i++) {
       let keys = ''
       const filter = new TerminalReplies(s=>keys+=s)
-      filter.push('?'+response.slice(0,i))
-      filter.push(response.slice(i)+'\x1b[0n\x1b[A?')
-      assert.equal(keys,'?\x1b[A?',seq+' at '+i)
+      filter.push('人'+response.slice(0,i))
+      filter.push(response.slice(i)+'\x1b[0n\x1b[A键')
+      assert.equal(keys,'人\x1b[A键',seq+' at '+i)
     }
   }
 })
