@@ -267,3 +267,59 @@ test('peer soft delivery queues without Esc while busy and closing moves active 
   assert.equal(rec.claim.epoch, 2)
   assert.equal(rec.claim.ownerName, 'Lyra')
 })
+
+test('batch close --all reuses single close and protects manual, guarded, and closing sessions', t => {
+  const {room, peers, spawn} = project(t)
+  const a = spawn('Alpha')
+  const b = spawn('Beta')
+  const c = spawn('Gamma')
+  const d = spawn('Delta')
+  const e = spawn('Epsilon')
+
+  // Alpha has an active claim; Beta is manual; Gamma is draft-guarded; Delta is already closing; Epsilon is busy
+  const {claim} = room.dispatch(a.id, {type:'claim', taskKey:'batch-task', topic:'ops'})
+  peers[1].driver.input('human typing')
+  peers[2].driver.guarded = true
+  peers[3].close = () => peers[3].driver.end()
+  room.dispatch('human', {type:'close', id:d.id})
+  peers[4].driver.screen('busy')
+
+  const result = room.dispatch('human', {type:'close', all:true})
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.closed.map(x => x.name), ['Alpha', 'Epsilon'])
+  assert.deepEqual(result.skipped.map(x => [x.name, x.state]), [
+    ['Beta', 'manual'],
+    ['Gamma', 'idle'],
+    ['Delta', 'closing'],
+  ])
+  assert.deepEqual(result.failed, [])
+  // Beta and Gamma remain alive and untouched; Alpha's claim moved to suspect
+  assert.deepEqual(room.members().map(m => m.name), ['Beta', 'Gamma', 'Delta'])
+  const updatedClaim = room.dispatch('human', {type:'claims'}).claims.find(x => x.claimId === claim.claimId)
+  assert.equal(updatedClaim.state, 'suspect')
+})
+
+test('peer closeAll closes others before self, guards protected states, and isolates close errors', t => {
+  const {room, peers, spawn} = project(t)
+  const lead = spawn('Lead')
+  const protectedPeer = spawn('Guarded')
+  const brokenPeer = spawn('Broken')
+  const okPeer = spawn('Worker')
+
+  peers[1].driver.hasDraft = true
+  assert.throws(() => room.dispatch(lead.id, {type:'close', id:protectedPeer.id}), /用户正在接管此终端/)
+
+  const order = []
+  const origCloseLead = peers[0].close
+  peers[0].close = () => { order.push('Lead'); origCloseLead() }
+  peers[2].close = () => { order.push('Broken'); throw Error('pty stop failed') }
+  const origCloseWorker = peers[3].close
+  peers[3].close = () => { order.push('Worker'); origCloseWorker() }
+
+  const res = room.dispatch(lead.id, {type:'closeAll'})
+  assert.deepEqual(order, ['Broken', 'Worker', 'Lead'])
+  assert.deepEqual(res.closed.map(x => x.name), ['Worker', 'Lead'])
+  assert.deepEqual(res.skipped.map(x => x.name), ['Guarded'])
+  assert.deepEqual(res.failed, [{id: brokenPeer.id, name: 'Broken', reason: 'pty stop failed'}])
+  assert.ok(room.members().some(m => m.name === 'Guarded'))
+})
