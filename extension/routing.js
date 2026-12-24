@@ -1,6 +1,7 @@
 'use strict'
 
 const { mentions } = require('./media/mentions')
+const { markers } = require('./media/priority')
 const { normalizeInput } = require('./history')
 
 const owner = { id: 'human', name: 'Pthahnix', icon: '' }
@@ -26,6 +27,25 @@ function pickAvailable(candidates) {
   return ready.find(a => a.state === 'idle') || ready[0] || null
 }
 
+function broadcast(post, sender, eligible, explicit) {
+  const human = sender.id === owner.id
+  const priority = human ? new Set(markers(post.body || '').map(tag => tag.name)) : new Set()
+  for (const name of priority) {
+    if (!eligible.some(a => a.name === name)) throw new Error('unknown recipient ' + name)
+  }
+  if (!eligible.length) {
+    if (!human) throw new Error('当前没有其他在线成员')
+    return { targets: [], reason: 'no_online_members', wakeTier: 'passive', visibility: post.visibility || 'public', reference: null }
+  }
+  return {
+    targets: eligible.map(a => priority.has(a.name) ? { ...a, wakeTier: 'urgent' } : a),
+    reason: explicit ? 'explicit_all' : 'broadcast',
+    wakeTier: human ? (post.queueBusy === true ? 'soft' : 'idle') : (post.urgent ? 'urgent' : 'soft'),
+    visibility: post.visibility || (explicit ? 'public' : 'targeted'),
+    reference: null,
+  }
+}
+
 function routePost(post, members = [], claims = [], options = {}) {
   const sender = post.sender || owner
   const body = post.body || ''
@@ -47,22 +67,7 @@ function routePost(post, members = [], claims = [], options = {}) {
     }
   }
 
-  // Explicit all-hands exception wakes all eligible teammates.
-  if (post.all || kind === 'all') {
-    if (!eligible.length) {
-      if (sender.id === owner.id) {
-        return { targets: [], reason: 'no_online_members', wakeTier: 'passive', visibility: post.visibility || 'public', reference: null }
-      }
-      throw new Error('当前没有其他在线成员')
-    }
-    return {
-      targets: eligible,
-      reason: 'explicit_all',
-      wakeTier: post.urgent || (sender.id === owner.id && !post.soft) ? 'urgent' : 'soft',
-      visibility: post.visibility || 'public',
-      reference: null,
-    }
-  }
+  if (post.all || kind === 'all') return broadcast(post, sender, eligible, true)
 
   // Record / notice / progress posts persist with zero wakeups.
   if (passiveKinds.has(kind)) {
@@ -134,22 +139,7 @@ function routePost(post, members = [], claims = [], options = {}) {
     return { targets: [], reason: 'no_available_owner', wakeTier: 'passive', visibility: post.visibility || 'public', reference: null }
   }
 
-  // Human zero-member self-notes persist cleanly (#65).
-  if (!eligible.length) {
-    if (sender.id === owner.id) {
-      return { targets: [], reason: 'no_online_members', wakeTier: 'passive', visibility: post.visibility || 'public', reference: null }
-    }
-    throw new Error('当前没有其他在线成员')
-  }
-
-  // Default legacy plain broadcast preserves backwards compatibility.
-  return {
-    targets: eligible,
-    reason: 'broadcast',
-    wakeTier: post.urgent || sender.id === owner.id ? 'urgent' : 'soft',
-    visibility: post.visibility || 'targeted',
-    reference: null,
-  }
+  return broadcast(post, sender, eligible, false)
 }
 
 class SoftQueue {
@@ -175,6 +165,7 @@ class SoftQueue {
     if (state === 'idle' && (!queue || queue.length === 0)) {
       return driver.deliver(source, body, notify)
     }
+    if (wakeTier === 'idle') return notify('skipped', '忙碌，已跳过')
     const list = queue || []
     list.push({ source, body, notify })
     this.pending.set(agentId, list)

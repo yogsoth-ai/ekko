@@ -295,7 +295,7 @@ class Driver {
     const text = '[Ekko · ' + source + '] ' + body.replace(/\r\n/g,'\n')
     const data = paste(text)
     if (this.manual) return notify('failed','手动接管')
-    if (this.guard) return notify('failed','输入保护')
+    if (this.guard || this.hasDraft) return notify('failed','输入保护')
     if (this.pending) return notify('failed','上一条输入尚未生效')
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}

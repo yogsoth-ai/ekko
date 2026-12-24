@@ -127,6 +127,7 @@ class Room {
         urgent: Boolean(options.urgent),
         soft: Boolean(options.soft),
         all: Boolean(options.all),
+        queueBusy: options.queueBusy,
         reusable,
       },
       this.members(),
@@ -156,7 +157,8 @@ class Room {
         this.changed()
       }
       try {
-        this.softQueue.deliver(target.id, this.member(target.id).peer.driver, source(sender), body, notify, decision.wakeTier)
+        const tier = target.wakeTier || decision.wakeTier
+        this.softQueue.deliver(target.id, this.member(target.id).peer.driver, source(sender), body, notify, tier)
       }
       catch (error) { notify('failed',error.message) }
     }

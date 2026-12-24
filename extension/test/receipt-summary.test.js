@@ -9,10 +9,10 @@ test('counts mixed outcomes without turning a started turn into a completed task
       { name: 'reviewer', status: 'failed', reason: 'not ready' }
     ] },
     { id: 32, deliveries: [{ status: 'working' }, { status: 'submitted' }] },
-    { id: 33, deliveries: [] }
+    { id: 33, deliveries: [{ name: 'busy', status: 'skipped', reason: '忙碌，已跳过' }] }
   ])
   assert.deepEqual(report, {
-    counts: { messages: 3, targets: 4, started: 1, delivered: 1, failed: 1, other: 1 },
+    counts: { messages: 3, targets: 5, started: 1, delivered: 1, failed: 1, skipped: 1, other: 1 },
     failures: [{ id: 31, name: 'reviewer', reason: 'not ready' }]
   })
 })

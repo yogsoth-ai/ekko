@@ -136,6 +136,100 @@ test('targeting, user-only reporting, broadcast, stale identity rejection, and n
   assert.throws(()=>room.dispatch('human',{type:'bogus'}))
 })
 
+test('human broadcasts skip busy terminals with a receipt and never retry on idle', t=>{
+  const {room,peers,spawn}=project(t)
+  spawn('Busy')
+  spawn('Ready')
+  peers[0].driver.screen('busy')
+  room.dispatch('human',{type:'say',body:'status',kind:'all'})
+  assert.deepEqual(peers[0].writes,[])
+  assert.match(peers[1].writes[0],/USER Pthahnix\] status/)
+  const [busy,ready]=room.state().messages.at(-1).deliveries
+  assert.equal(busy.status,'skipped')
+  assert.match(busy.reason,/忙/)
+  assert.equal(ready.status,'submitted')
+  peers[0].driver.screen('idle')
+  assert.deepEqual(peers[0].writes,[])
+})
+
+test('only boolean queueBusy opts a human broadcast into delivery after the turn', t=>{
+  const {room,peers,spawn}=project(t)
+  spawn('Busy')
+  const {driver,writes}=peers[0]
+  driver.screen('busy')
+  room.dispatch('human',{type:'say',body:'skip',all:true,queueBusy:'true'})
+  room.dispatch('human',{type:'say',body:'later',all:true,queueBusy:true})
+  assert.deepEqual(room.state().messages.map(m=>m.deliveries[0].status),['skipped','queued'])
+  assert.deepEqual(writes,[])
+  driver.screen('idle')
+  assert.equal(writes.length,1)
+  assert.match(writes[0],/USER Pthahnix\] later/)
+  driver.screen('busy')
+  assert.equal(room.state().messages.at(-1).deliveries[0].status,'working')
+})
+
+test('priority interrupts only marked busy members and keeps the broadcast intact', t=>{
+  const {room,peers,spawn}=project(t)
+  for (const name of ['A','B','C','Ready']) spawn(name)
+  for (const {driver} of peers.slice(0,3)) driver.screen('busy')
+  const body='**<A>** **<B>** **<A>** check `**<C>**`\n~~~\n**<Ghost>**\n~~~'
+  const result=room.dispatch('human',{type:'say',body,kind:'all'})
+  assert.deepEqual(result.targets,['A','B','C','Ready'])
+  assert.deepEqual(peers.slice(0,3).map(p=>p.writes),[['\x1b'],['\x1b'],[]])
+  assert.deepEqual(room.state().messages.at(-1).deliveries.map(d=>d.status),
+    ['interrupting','interrupting','skipped','submitted'])
+  for (const {driver} of peers.slice(0,3)) driver.screen('idle')
+  const paste='\x1b[200~[Ekko · USER Pthahnix] '+body+'\x1b[201~\r'
+  assert.deepEqual(peers.map(p=>p.writes),[['\x1b',paste],['\x1b',paste],[],[paste]])
+})
+
+test('unknown priority rejects the entire broadcast before persistence or delivery', t=>{
+  const {room,peers,spawn}=project(t)
+  const say=body=>room.dispatch('human',{type:'say',body,kind:'all'})
+  assert.throws(()=>say('**<Ghost>**'),/unknown recipient.*Ghost/)
+  spawn('Ready')
+  assert.throws(()=>say('**<Ready>** **<Ghost>**'),/unknown recipient.*Ghost/)
+  assert.deepEqual(room.state().messages,[])
+  assert.deepEqual(peers[0].writes,[])
+})
+
+test('priority and queued broadcasts respect manual takeover and drafts', t=>{
+  const {room,peers,spawn}=project(t)
+  for (const name of ['Manual','Typing','Draft','Waiting']) spawn(name)
+  for (const {driver} of peers) driver.screen('busy')
+  peers[0].driver.manual=true
+  peers[1].driver.input('draft')
+  peers[2].driver.hasDraft=true
+  room.dispatch('human',{type:'say',kind:'all',body:'**<Manual>** **<Typing>** **<Draft>**',queueBusy:true})
+  const statuses=()=>room.state().messages.at(-1).deliveries.map(d=>d.status)
+  assert.deepEqual(statuses(),['failed','failed','failed','queued'])
+  peers[3].driver.input('typing')
+  assert.deepEqual(statuses(),['failed','failed','failed','failed'])
+  for (const {driver} of peers) {
+    driver.release()
+    driver.screen('idle')
+  }
+  assert.deepEqual(peers.map(p=>p.writes),[[],['draft'],[],['typing']])
+})
+
+test('priority markup never widens direct messages or escalates a peer broadcast', t=>{
+  const {room,peers,spawn}=project(t)
+  const lead=spawn('Lead')
+  spawn('A')
+  spawn('B')
+  peers[1].driver.screen('busy')
+  peers[2].driver.screen('busy')
+  const direct=room.dispatch('human',{type:'say',body:'@A **<B>** private',queueBusy:true})
+  assert.deepEqual(direct.targets,['A'])
+  assert.deepEqual(peers[1].writes,['\x1b'])
+  assert.deepEqual(peers[2].writes,[])
+  room.dispatch(lead.id,{type:'say',all:true,body:'**<B>** **<Missing>** peer'})
+  assert.deepEqual(room.state().messages.at(-1).deliveries.map(d=>d.status),['queued','queued'])
+  assert.deepEqual(peers[2].writes,[])
+  peers[2].driver.screen('idle')
+  assert.match(peers[2].writes[0],/PEER Lead.*peer/)
+})
+
 test('a receipt write failure cannot stop another delivery or a later terminal event',t=>{
   const {room,spawn,peers}=project(t)
   const a=spawn('A')

@@ -51,7 +51,7 @@ test('exact duplicate reusable question triggers zero new wakeups and cites orig
   assert.equal(decision.reference, 42)
 })
 
-test('explicit mentions wake exactly named peers and explicit all wakes entire eligible team', () => {
+test('explicit mentions target named peers and human broadcasts reach the team when idle', () => {
   const review = routePost({ sender: owner, body: '@Lyra @Vega', kind: 'question' }, [
     ...team,
     { id: 'e', name: 'Vega', icon: 'star-full', state: 'idle' },
@@ -62,7 +62,7 @@ test('explicit mentions wake exactly named peers and explicit all wakes entire e
   const allHands = routePost({ sender: owner, body: 'stop all runs', kind: 'all' }, team, [])
   assert.equal(allHands.targets.length, 4)
   assert.equal(allHands.reason, 'explicit_all')
-  assert.equal(allHands.wakeTier, 'urgent')
+  assert.equal(allHands.wakeTier, 'idle')
 })
 
 test('zero online members allows human self-notes but still rejects unknown mentions', () => {
