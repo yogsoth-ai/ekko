@@ -8,6 +8,8 @@ const {routePost, SoftQueue, normalizeInput} = require('./routing')
 const {mentions} = require('./media/mentions')
 const {icons,launch} = require('./launch')
 const owner = {id:'human', name:'Pthahnix', icon:''}
+const protectedStates = new Set(['manual', 'input_guard', 'protected'])
+const closingStates = new Set(['closing', 'close_failed'])
 const source = sender => (sender.id===owner.id ? 'USER ' : 'PEER ') + sender.name
 const identity = token => createHash('sha256').update(token).digest('hex')
 
@@ -197,7 +199,11 @@ class Room {
         this.changed()
         return {claim}
       }
-      case 'edit': case 'term': case 'release': case 'close': break
+      case 'closeAll': return this.closeAll(actor)
+      case 'close':
+        if (req.all) return this.closeAll(actor)
+        break
+      case 'edit': case 'term': case 'release': break
       default: throw Error('未知操作')
     }
     const a = this.member(req.id)
@@ -209,16 +215,51 @@ class Room {
       return this.describe(a)
     }
     if (req.type==='close') {
-      if (!human && a.peer.driver.state==='manual') throw Error('用户正在接管此终端')
-      this.softQueue.failAll(a.id, '会话已退出')
-      this.claims.markOwnerOffline(a.id, 'session_closing')
-      a.peer.close()
+      this.closeOne(a, {allowProtected: human})
     } else {
       if(!human) throw Error('仅限项目用户')
       if(req.type==='release') a.peer.driver.release()
       else a.peer.show()
     }
     return {ok:true}
+  }
+  isProtected(a) {
+    const driver = a?.peer?.driver
+    if (!driver) return false
+    return protectedStates.has(driver.state) || Boolean(driver.manual || driver.guarded || driver.hasDraft)
+  }
+  closeOne(a, {allowProtected = false} = {}) {
+    if (!allowProtected && this.isProtected(a)) throw Error('用户正在接管此终端')
+    for (const [key, item] of this.inFlight) if (item.target === a.id) this.inFlight.delete(key)
+    this.softQueue.failAll(a.id, '会话已退出')
+    this.claims.markOwnerOffline(a.id, 'session_closing')
+    a.peer.close()
+  }
+  closeAll(actor) {
+    const snapshot = [...this.agents.values()]
+    const ordered = snapshot.filter(a => a.id !== actor).concat(snapshot.filter(a => a.id === actor))
+    const closed = []
+    const skipped = []
+    const failed = []
+    for (const a of ordered) {
+      const state = a.peer?.driver?.state || 'starting'
+      if (closingStates.has(state)) {
+        skipped.push({id: a.id, name: a.name, state, reason: '会话已在关闭中'})
+        continue
+      }
+      if (this.isProtected(a)) {
+        skipped.push({id: a.id, name: a.name, state, reason: '手动接管或输入保护中，已跳过'})
+        continue
+      }
+      try {
+        this.closeOne(a, {allowProtected: false})
+        closed.push({id: a.id, name: a.name})
+      } catch (error) {
+        failed.push({id: a.id, name: a.name, reason: error.message})
+      }
+    }
+    this.changed()
+    return {ok: true, closed, skipped, failed}
   }
   dispose() {
     if (this.closed) return
