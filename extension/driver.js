@@ -186,10 +186,11 @@ class Driver {
       } else if (p.phase==='paste') {
         // Ignore approval words inside our own paste, but never submit through
         // a prompt above the composer. The footer is checked by composer().
-        if (this.cli==='claude' && modal) {
+        if (this.cli==='claude') {
           const lines = text.trimEnd().split(/\r?\n/)
           const start = lines.findLastIndex(line=>/^\s*❯/.test(line))
-          if (start < 0 || approval.test(lines.slice(0,start).slice(-12).join('\n')))
+          // A wrapped paste can occupy the entire tail used by classify().
+          if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
             return this.cancel('输入框需要确认')
         }
         if (matchesDraft(this.cli,text,p.text,{allowCollapsed:true})) {
@@ -243,7 +244,12 @@ class Driver {
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
+    this.timer = setTimeout(()=>{
+      if (this.pending!==p) return
+      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
+      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
+      this.cancel('终端响应超时')
+    },this.timeout)
     this.timer.unref()
     try {
       if (this.frame==='idle') this.submit(p)
