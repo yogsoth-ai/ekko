@@ -12,17 +12,17 @@ const { render } = require('../view')
 
 const edge = process.env.EKKO_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 
-// Exercise the production renderer with just the pending view and chat integration seams.
+// Exercise the wired production renderer with a real local attachments directory.
 function fixture(dir) {
   const root = resolve(__dirname, '..')
   const url = path => pathToFileURL(path).href
-  const media = name => url(join(root, 'media', name))
   const attachments = join(dir, 'channel', 'attachments')
   mkdirSync(attachments, { recursive: true })
   writeFileSync(join(attachments, '图 1.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
   const html = render({ cspSource: "'self'", asWebviewUri: uri => url(uri.path) },
-    { path: root.replaceAll('\\', '/'), with: changes => changes }, { attachmentBase: url(attachments) })
+    { path: root.replaceAll('\\', '/'), with: changes => changes },
+    { attachmentBase: url(attachments) })
     .replace(/^.*(?:node_modules|media\/native\.js).*$/gm, '')
   writeFileSync(join(dir, 'index.html'), html)
   return url(join(dir, 'index.html'))
@@ -82,8 +82,8 @@ async function openPage(t, errors) {
   }
   for (const domain of ['Page', 'Runtime', 'Log']) await call(domain + '.enable')
   await call('Page.addScriptToEvaluateOnNewDocument', { source: [
-    'window.sent = []; window.violations = []; window.$ = s => document.querySelector(s)',
-    'window.acquireVsCodeApi = () => ({postMessage: m => m.type !== "composerState" && sent.push(m), getState: () => ({}), setState() {}})',
+    'window.sent = []; window.composerStates = []; window.violations = []; window.$ = s => document.querySelector(s)',
+    'window.acquireVsCodeApi = () => ({postMessage: m => (m.type === "composerState" ? composerStates : sent).push(m), getState: () => ({}), setState() {}})',
     'addEventListener("securitypolicyviolation", e => violations.push(e.violatedDirective))',
   ].join('\n') })
   await call('Page.navigate', { url: fixture(dir) })
