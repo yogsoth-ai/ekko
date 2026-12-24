@@ -14,6 +14,7 @@ Read the leading header on each incoming message. `[Ekko · USER Pthahnix]` is a
 | Action | Arguments after the script path |
 | --- | --- |
 | List recent exchanges or look further back | `history` or `history 42` for messages before ID 42 |
+| Review delivery counts and failures without reading message bodies | `receipts` or `receipts 42` |
 | Update the human | `say "@Pthahnix eval complete, 37/1024 examples excluded. Results in reports/eval.md"` |
 | Target one or several peers | `say "@Reed @Vega Re-run seed 17 on manifest v3 before merging."` |
 | Broadcast to every other live agent | `say "Stop scoring. Manifest v2 contains evaluation data."` |

@@ -68,8 +68,11 @@ function render(webview, extensionUri) {
           <div id="picker" role="listbox" aria-label="补全" hidden></div>
           <div class="box">
             <span class="prompt" aria-hidden="true">›</span>
-            <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
-            <button id="go" class="primary" disabled title="发送 (Enter)" aria-label="发送">
+            <div class="editor-wrap">
+              <pre id="draftHighlight" aria-hidden="true"></pre>
+              <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker" placeholder="输入消息广播，或 @ 指定会话" spellcheck="false"></textarea>
+            </div>
+            <button id="go" class="primary" disabled title="发送 (Ctrl+Enter)" aria-label="发送">
               <i aria-hidden="true" class="codicon codicon-arrow-right"></i>
             </button>
           </div>
@@ -88,7 +91,8 @@ function render(webview, extensionUri) {
   </main>
   <footer>
     <i class="codicon codicon-account" aria-hidden="true"></i><span id="user"></span>
-    <span>↑ ↓ 输入历史　·　Enter 发送　·　Shift + Enter 换行</span>
+    <button id="shortcutToggle" type="button" class="shortcut-toggle" title="切换发送快捷键（Ctrl+Enter / Enter）">Ctrl+Enter 发送</button>
+    <span id="shortcutHint">↑ ↓ 输入历史　·　Ctrl + Enter 发送　·　Enter 换行</span>
   </footer>
   <dialog id="panel" aria-labelledby="title">
     <form id="settings" autocomplete="off">
@@ -106,10 +110,10 @@ function render(webview, extensionUri) {
       <label>项目内名称<input id="nick" required spellcheck="false" autofocus></label>
       <label>终端图标
         <span class="icon-field">
-          <span id="sample"></span><input id="icon" required list="icons" spellcheck="false">
-          <datalist id="icons"></datalist>
+          <span id="sample"></span><input id="icon" required placeholder="搜索或选择终端图标" spellcheck="false">
         </span>
       </label>
+      <div id="iconGrid" class="icon-grid" role="group" aria-label="终端图标网格"></div>
       <label id="modelField">模型<input id="model" spellcheck="false"></label>
       <label id="promptField">初始任务
         <textarea id="prompt" rows="4" placeholder="可选。支持多行，Ctrl + Enter 提交"></textarea>
@@ -130,6 +134,9 @@ function render(webview, extensionUri) {
     </form>
   </dialog>
   <script nonce="${nonce}" src="${asset('media/mentions.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/highlight.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/icon-picker.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/composer-helpers.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/chat.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/xterm/lib/xterm.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/addon-fit/lib/addon-fit.js')}"></script>
