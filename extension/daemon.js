@@ -68,7 +68,7 @@ function defaultStartPeer(extensionRoot, pipe) {
       driver: session.driver,
       view,
       get detail() {
-        return session.driver.state === 'blocked' ? '打开终端检查确认、登录或未识别的输入框' : ''
+        return session.driver.detail
       },
       show() {},
       rename() {},
