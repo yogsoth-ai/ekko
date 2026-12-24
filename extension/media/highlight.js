@@ -1,7 +1,7 @@
 'use strict'
 
 ;(() => {
-const FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})([^\n]*)$/
+const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})([^\r\n]*)$/
 
 const KEYWORDS = {
   js: new Set([
@@ -42,9 +42,13 @@ function normalizeLang(info) {
   return token.toLowerCase().replace(/[^a-z0-9_+#.-]/g, '')
 }
 
+function linesOf(source) {
+  return source.match(/[^\r\n]*(?:\r\n?|\n)|[^\r\n]+$/g) || []
+}
+
 function parseFencedBlocks(source) {
   if (typeof source !== 'string' || !source.length) return []
-  const lines = source.split('\n')
+  const lines = linesOf(source)
   const segments = []
   let open = null
   let codeLines = []
@@ -61,27 +65,26 @@ function parseFencedBlocks(source) {
     codeLines = []
   }
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]
-    const suffix = i < lines.length - 1 ? '\n' : ''
+  for (const line of lines) {
+    const raw = line.replace(/[\r\n]+$/, '')
     if (!open) {
       const match = raw.match(FENCE_OPEN)
       if (match && (match[2][0] !== '`' || !match[3].includes('`'))) {
         flushText()
         open = { char: match[2][0], len: match[2].length, lang: normalizeLang(match[3]) }
-        segments.push({ type: 'fence-open', lang: open.lang, text: raw + suffix })
+        segments.push({ type: 'fence-open', lang: open.lang, text: line })
         continue
       }
-      textLines.push(raw + suffix)
+      textLines.push(line)
     } else {
-      const close = raw.match(/^([ \t]{0,3})(`{3,}|~{3,})[ \t]*$/)
+      const close = raw.match(/^( {0,3})(`{3,}|~{3,})[ \t]*$/)
       if (close && close[2][0] === open.char && close[2].length >= open.len) {
         flushCode()
-        segments.push({ type: 'fence-close', lang: open.lang, text: raw + suffix })
+        segments.push({ type: 'fence-close', lang: open.lang, text: line })
         open = null
         continue
       }
-      codeLines.push(raw + suffix)
+      codeLines.push(line)
     }
   }
   if (open) flushCode()
@@ -90,11 +93,8 @@ function parseFencedBlocks(source) {
 }
 
 function tokenizeDiff(code) {
-  const lines = code.split('\n')
   const tokens = []
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] + (i < lines.length - 1 ? '\n' : '')
-    if (!line) continue
+  for (const line of linesOf(code)) {
     if (line.startsWith('@@')) tokens.push({ kind: 'keyword', text: line })
     else if (line.startsWith('+') && !line.startsWith('+++')) tokens.push({ kind: 'string', text: line })
     else if (line.startsWith('-') && !line.startsWith('---')) tokens.push({ kind: 'number', text: line })
@@ -106,17 +106,17 @@ function tokenizeDiff(code) {
 
 function tokenizeCode(code, lang = '') {
   if (!code) return []
-  const family = LANG_FAMILY[normalizeLang(lang)] || 'generic'
+  const name = normalizeLang(lang)
+  const family = Object.hasOwn(LANG_FAMILY, name) ? LANG_FAMILY[name] : 'generic'
   if (family === 'diff') return tokenizeDiff(code)
 
   const keywords = KEYWORDS[family] || KEYWORDS.js
   const hashComment = family === 'py' || family === 'sh'
-  const slashComment = family === 'js' || family === 'go' || family === 'json' || family === 'generic'
+  // Consume unfinished comments and strings to the current line or block
+  // boundary. An incomplete draft must not re-tokenize their contents.
   const pattern = hashComment
-    ? /(#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g
-    : slashComment
-      ? /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b([A-Za-z_$][\w$]*)\b/g
-      : /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g
+    ? /(#[^\r\n]*)|("(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?)|\b(0[xX][\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b([A-Za-z_]\w*)\b/g
+    : /(\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|\b(0[xX][\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b([A-Za-z_$][\w$]*)\b/g
 
   const tokens = []
   let cursor = 0

@@ -82,3 +82,24 @@ test('tokenizeCode highlights keywords, strings, comments, numbers, and diff lin
   assert.ok(jsTokens.some(t => t.kind === 'comment' && t.text === '// c'))
   assert.ok(jsTokens.some(t => t.kind === 'string' && t.text === '"s"'))
 })
+
+test('mixed newlines and fence lengths preserve exact block boundaries', () => {
+  const source = '  ~~~~TS title\r\nconst x = 1\r~~~\n```\r\n~~~~~ \rnext\n'
+  const segments = parseFencedBlocks(source)
+  assert.deepEqual(segments.map(s => s.type), ['fence-open', 'code', 'fence-close', 'text'])
+  assert.equal(segments[1].text, 'const x = 1\r~~~\n```\r\n')
+  assert.equal(segments[1].lang, 'ts')
+  assert.equal(renderHighlighted(source, fakeDocument()).textContent, source)
+  assert.equal(parseFencedBlocks('```js`\n    ```')[0].type, 'text')
+})
+
+test('unfinished code and numeric exponents keep their lexical context', () => {
+  const { tokenizeCode } = require('../media/highlight')
+  const tokens = tokenizeCode('let x = 3e-4 // n\rreturn "a // b"\n/* const\n42', 'tsx')
+  assert.deepEqual(tokens.filter(t => t.kind !== 'plain').map(t => [t.kind, t.text]), [
+    ['keyword', 'let'], ['number', '3e-4'], ['comment', '// n'], ['keyword', 'return'],
+    ['string', '"a // b"'], ['comment', '/* const\n42'],
+  ])
+  assert.equal(tokenizeCode('"# unfinished', 'py')[0].kind, 'string')
+  assert.equal(tokenizeCode('const', 'constructor')[0].kind, 'keyword')
+})
