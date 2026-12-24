@@ -379,6 +379,24 @@ test('project channel in Chromium', { skip: !existsSync(browser), timeout: 30000
     await click('#latest')
     assert.ok(await run('findElement("#feed").scrollTop') > 20)
   })
+  await t.test('late mixed receipts update an older page once without moving the reader', async () => {
+    const old = { ...room.messages[0], id: 2, body: '消息 2', deliveries: [
+      { name: 'Pthahnix', status: 'delivered' },
+      { name: 'Reed', status: 'failed', reason: '会话尚未就绪' },
+    ] }
+    await run('findElement("#feed").scrollTop = 20')
+    const order = () => run('Array.from(document.querySelectorAll("#log article"), a => a.dataset.id)')
+    const before = await order()
+    const update = { ...room, messages: [old, { ...room.messages[1], id: 15, body: '新进度' }] }
+    await host(update)
+    await host(update)
+    assert.deepEqual(await order(), before)
+    assert.equal(await run('findElement("article[data-id=\'2\'] p").textContent'), old.body)
+    assert.deepEqual(await run('Array.from(document.querySelectorAll("article[data-id=\'2\'] .receipts span"), s => s.textContent)'),
+      ['Pthahnix · 已送达', 'Reed · 未投递 · 会话尚未就绪'])
+    assert.equal(await run('findElement("#feed").scrollTop'), 20)
+    await click('#latest')
+  })
   await t.test('keeps conversation, controls and long input inside wide and narrow views', async () => {
     await click('#dismiss')
     const agents = Array.from({ length: 10 }, (_, i) => ({ ...room.agents[i % 3], id: 'member' + i, name: 'Agent' + i }))
