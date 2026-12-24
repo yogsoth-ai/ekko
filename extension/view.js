@@ -3,25 +3,31 @@
 const { randomBytes } = require('node:crypto')
 const { posix } = require('node:path')
 
-function render(webview, extensionUri) {
+function escapeAttr(value) {
+  return String(value || '').replace(/[&"'<>]/g, c => ({ '&': '&amp;', '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;' }[c]))
+}
+
+function render(webview, extensionUri, options = {}) {
   const asset = name => webview.asWebviewUri(extensionUri.with({ path: posix.join(extensionUri.path, name) }))
   const nonce = randomBytes(18).toString('base64')
   const source = webview.cspSource
+  const baseAttr = options.attachmentBase ? ` data-attachment-base="${escapeAttr(String(options.attachmentBase).replace(/\/+$/, ''))}"` : ''
 
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${source}; style-src-elem ${source} 'unsafe-inline'; font-src ${source}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${source}; style-src-elem ${source} 'unsafe-inline'; font-src ${source}; img-src ${source}; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none';">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Ekko · 项目频道</title>
   <link rel="stylesheet" href="${asset('node_modules/@vscode/codicons/dist/codicon.css')}">
   <link id="ekko-base-style" rel="stylesheet" href="${asset('media/chat.css')}" data-palette="base">
+  <link rel="stylesheet" href="${asset('media/discordian.css')}">
   <link id="ekko-palette-accent" rel="stylesheet" href="${asset('media/accent.css')}" media="not all" disabled data-palette="accent">
   <link rel="stylesheet" href="${asset('node_modules/@xterm/xterm/css/xterm.css')}">
   <link rel="stylesheet" href="${asset('media/native.css')}">
 </head>
-<body>
+<body${baseAttr}>
   <header>
     <span class="brand">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26">
@@ -47,6 +53,7 @@ function render(webview, extensionUri) {
       <section id="chat" aria-label="聊天">
         <div class="bar">
           <span class="hash">#</span><strong id="channel"></strong><small>全量记录</small>
+          <button id="exportChannel" title="导出频道记录 (/export)" aria-label="导出频道记录"><i class="codicon codicon-export" aria-hidden="true"></i></button>
           <button id="paletteToggle" title="切换本面板配色" aria-label="切换本面板配色" aria-pressed="false"><i class="codicon codicon-color-mode" aria-hidden="true"></i></button>
         </div>
         <div id="feed" tabindex="0" aria-label="频道记录">
@@ -65,6 +72,7 @@ function render(webview, extensionUri) {
             <button id="pickFile" title="插入文件路径" aria-label="插入文件路径"><i aria-hidden="true" class="codicon codicon-file"></i></button>
             <button id="pickFolder" title="插入目录路径" aria-label="插入目录路径"><i aria-hidden="true" class="codicon codicon-folder-opened"></i></button>
             <button id="pasteImage" title="粘贴剪贴板图片 (Alt+V)" aria-label="粘贴剪贴板图片"><i aria-hidden="true" class="codicon codicon-file-media"></i></button>
+            <button id="editDraft" title="在原生 VS Code 编辑器中起草 (Ctrl+Alt+M)" aria-label="在原生编辑器中起草" aria-keyshortcuts="Control+Alt+M"><i aria-hidden="true" class="codicon codicon-edit"></i></button>
             <select id="audience" aria-label="投递方式">
               <option value="">自动</option>
               <option value="note">仅记录</option>
@@ -146,6 +154,8 @@ function render(webview, extensionUri) {
   <script nonce="${nonce}" src="${asset('media/highlight.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/icon-picker.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/composer-helpers.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/quick-switcher.js')}"></script>
+  <script nonce="${nonce}" src="${asset('media/message-polish.js')}"></script>
   <script nonce="${nonce}" src="${asset('media/chat.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/xterm/lib/xterm.js')}"></script>
   <script nonce="${nonce}" src="${asset('node_modules/@xterm/addon-fit/lib/addon-fit.js')}"></script>

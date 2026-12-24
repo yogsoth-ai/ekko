@@ -1,9 +1,11 @@
 'use strict'
 
 const {dropPaths,fileText,storeImage,clipboard}=require('./attachments')
+const {attachComposer}=require('./host-composer')
 const palettes=new Set(['base','accent','rollback'])
 
-function attachPanel(api,panel,room) {
+function attachPanel(api,panel,room,host) {
+  const composer=attachComposer(api,panel,room.root,req=>room.dispatch('human',req),host)
   let current, disposed=false, paletteRevision=0
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   let loaded=new Set()
@@ -110,6 +112,8 @@ function attachPanel(api,panel,room) {
   async function handle(req) {
     if(disposed || room.closed) return
     try {
+      const handled=composer(req)
+      if(handled) return await handled
       switch(req?.type) {
         case 'ready':
           loaded=new Set()
@@ -126,13 +130,21 @@ function attachPanel(api,panel,room) {
           return
         case 'pick': case 'drop': case 'image': case 'clipboard': return await attach(req)
         case 'history': return postPage(room.dispatch('human',req))
+        case 'closeAll': return send({type:'closedAll',...room.dispatch('human',req)})
+        case 'close': {
+          const result=room.dispatch('human',req)
+          if(req.all) return send({type:'closedAll',...result})
+          return
+        }
         default: room.dispatch('human',req)
       }
     } catch(error) {send({type:'error',message:error.message})}
   }
-  panel.webview.onDidReceiveMessage(handle)
-  panel.onDidDispose(()=>{
+  const messages=panel.webview.onDidReceiveMessage(handle)
+  const lifetime=panel.onDidDispose(()=>{
     disposed=true
+    messages?.dispose?.()
+    lifetime?.dispose?.()
     room.history.off('receipt',receipt)
     detach()
   })
