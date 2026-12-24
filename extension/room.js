@@ -216,13 +216,16 @@ class Room {
       }
       case 'export': {
         if (!human) throw Error('仅限项目用户')
-        return exportChannelToFile({history: this.history, root: this.root}, req.outPath || '', {
+        const result = exportChannelToFile({history: this.history, root: this.root}, req.outPath || '', {
           fromId: req.fromId,
           toId: req.toId,
           foldNoise: req.foldNoise,
           minFoldRun: req.minFoldRun,
           exportedAt: req.exportedAt,
         })
+        if (!result.outPath) return result
+        const { outPath, bytes, stats } = result
+        return { outPath, bytes, stats }
       }
       case 'closeAll': return this.closeAll(actor)
       case 'close':

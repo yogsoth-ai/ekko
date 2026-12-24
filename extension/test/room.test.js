@@ -471,8 +471,12 @@ test('owner-only export produces full Markdown including private DMs while peers
 
   assert.throws(() => room.dispatch(a.id, {type:'export'}), /仅限项目用户/)
   const outPath = path.join(room.root, 'reports', 'full.md')
+  for (let i = 0; i < 13; i++) room.dispatch('human', {type:'say', kind:'note', body:'图'.repeat(100).concat(' ').repeat(590)})
   const res = room.dispatch('human', {type:'export', outPath})
-  assert.equal(res.stats.messages, 2)
+  assert.ok(res.bytes > 2 * 1024 * 1024)
+  assert.equal(fs.statSync(outPath).size, res.bytes)
+  assert.ok(Buffer.byteLength(JSON.stringify(res)) < 2048)
+  assert.equal(res.stats.messages, 15)
   assert.match(fs.readFileSync(outPath, 'utf8'), /secret dm/)
   assert.match(fs.readFileSync(outPath, 'utf8'), /public note/)
 })
