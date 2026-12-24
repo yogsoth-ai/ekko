@@ -126,7 +126,10 @@ for (const phase of ['paste', 'writing', 'submitted']) {
     driver.screen('blocked', frame)
     driver.screen('busy')
     assert.deepEqual(writes.slice(1), phase === 'paste' ? [] : ['\r'])
-    if (phase === 'submitted') assert.deepEqual(receipts, [['submitted', undefined]])
+    if (phase === 'submitted') {
+      assert.deepEqual(receipts.map(([status]) => status), ['submitted', 'unconfirmed'])
+      assert.match(receipts.at(-1)[1], /未确认开始/)
+    }
     else {
       assert.equal(receipts.length, 1)
       assert.equal(receipts[0][0], 'failed')

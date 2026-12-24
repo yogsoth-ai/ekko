@@ -140,7 +140,8 @@ class Driver {
       submitted: '已发送回车，未确认开始，请先查看终端',
     }
     this.blockedReason = reason === '输入框需要确认' ? '终端正在等待确认，请检查终端' : stages[pending.phase]
-    if (pending.phase !== 'submitted') pending.notify('failed',reason)
+    if (pending.phase === 'submitted') pending.notify('unconfirmed', stages.submitted)
+    else pending.notify('failed',reason)
     this.changed()
   }
   input(data) {

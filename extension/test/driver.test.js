@@ -187,6 +187,8 @@ test('a timeout with no fresh prompt leaves the session blocked even after anoth
   assert.notEqual(d.state,'idle')
   await new Promise(resolve=>setTimeout(resolve,30))
   assert.equal(d.state,'blocked')
+  assert.equal(events.at(-1)[0],'unconfirmed')
+  assert.match(events.at(-1)[1], /未确认开始/)
   deliver()
   assert.equal(writes.length,1)
   assert.equal(events.at(-1)[0],'failed')

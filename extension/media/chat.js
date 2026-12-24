@@ -139,7 +139,7 @@
 
   const receipts = {
     manual: '手动接管，未投递', failed: '未投递', pending: '投递中', queued: '已排队', skipped: '已跳过',
-    submitted: '已提交', delivered: '已送达', working: '已开始处理', interrupting: '打断中',
+    submitted: '已写入终端', unconfirmed: '待核对', delivered: '已送达', working: '已开始处理', interrupting: '打断中',
   }
 
   function appendProse(target, text) {
