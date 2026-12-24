@@ -65,21 +65,12 @@ function composer(cli, text) {
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
 const compact = s=>s.replace(/\s+/gu,'')
-function matchesClaudeCollapsed(draft, expected) {
-  const m = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/.exec(draft)
-  if (!m) return false
-  const lines = expected.split('\n').length
-  if (m[1] === undefined) return lines > 1 || expected.length >= 200
-  const extra = Number(m[1])
-  if (lines > 1) return extra === lines - 1 || extra === lines
-  return expected.length >= 200 && extra >= 1
-}
-function matchesDraft(cli, text, expected, { allowCollapsed = false } = {}) {
+function matchesDraft(cli, text, expected) {
   if (!expected) return false
   const draft = composer(cli,text)
   if (!draft) return false
   if (cli === 'gemini' && draft === '[Pasted Text: ' + expected.length + ' chars]') return true
-  if (allowCollapsed && cli === 'claude' && matchesClaudeCollapsed(draft, expected)) return true
+  // A collapsed Claude chip reveals only line counts, not the pending text.
   return compact(draft) === compact(expected)
 }
 
@@ -200,7 +191,7 @@ class Driver {
           if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
             return this.cancel('输入框需要确认')
         }
-        if (matchesDraft(this.cli,text,p.text,{allowCollapsed:true})) {
+        if (matchesDraft(this.cli,text,p.text)) {
           if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
             // Gemini CLI ignores Enter during the first 40 ms after a paste.

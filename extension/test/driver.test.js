@@ -385,34 +385,17 @@ test('the first Claude interrupt recognises only an untouched startup task',()=>
   }
 })
 
-test('Claude paste phase submits collapsed multi-line paste chips without trusting stray chips', () => {
-  const multiline = 'line 1\nline 2\nline 3\nline 4'
-  const { d, writes, events } = mock('claude')
-  d.screen('idle')
-  d.deliver('USER Pthahnix', multiline, (status, reason) => events.push([status, reason]))
-  // Claude collapses the 4-line pasted payload into a chip (+3 lines).
-  confirmClaude(d, '[Pasted text #1 +3 lines]')
-  assert.deepEqual(writes, [paste('[Ekko · USER Pthahnix] ' + multiline).slice(0, -1), '\r'])
-  assert.equal(events.at(-1)[0], 'submitted')
-  d.end()
-
-  // Long single-line paste collapsed into a chip also submits cleanly.
-  const longText = 'a'.repeat(240)
-  const longRun = mock('claude')
-  longRun.d.screen('idle')
-  longRun.d.deliver('USER Pthahnix', longText, (status, reason) => longRun.events.push([status, reason]))
-  confirmClaude(longRun.d, '[Pasted text #2]')
-  assert.equal(longRun.writes.length, 2)
-  assert.equal(longRun.writes[1], '\r')
-  assert.equal(longRun.events.at(-1)[0], 'submitted')
-  longRun.d.end()
-
-  // A short single-line message must never match an unrelated collapsed chip.
-  const shortRun = mock('claude')
-  shortRun.d.screen('idle')
-  shortRun.deliver()
-  confirmClaude(shortRun.d, '[Pasted text #1 +3 lines]')
-  assert.equal(shortRun.writes.length, 1)
-  assert.equal(shortRun.events.at(-1)[0], 'failed')
-  shortRun.d.end()
+test('an uncorrelated Claude paste chip never authorizes Enter', () => {
+  for (const body of ['A\nB', 'C\nD', 'x'.repeat(300)]) {
+    const writes = []
+    const receipts = []
+    const d = new Driver('claude', (data, ack) => { writes.push(data); ack?.() }, () => {})
+    d.screen('idle')
+    d.deliver('USER Pthahnix', body, status => receipts.push(status))
+    confirmClaude(d, body.length > 200 ? '[Pasted text #2]' : '[Pasted text #17 +1 line]')
+    assert.equal(writes.length, 1)
+    assert.ok(!writes[0].endsWith('\r'))
+    assert.ok(!receipts.includes('submitted'))
+    d.end()
+  }
 })
