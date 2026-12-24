@@ -7,9 +7,11 @@ const {listen}=require('./bridge')
 const {startTerminal}=require('./terminal')
 const {render}=require('./view')
 const {attachPanel}=require('./panel')
+const {attachComposer,registerDraftCommands}=require('./host-composer')
 const {ensureDaemon}=require('./daemon-client')
 
-function attachResidentPanel(panel,client,initialState) {
+function attachResidentPanel(panel,client,initialState,root,host) {
+  const composer=attachComposer(vscode,panel,root,req=>client.rpc(req),host)
   let latest=initialState, currentId=null, disposed=false
   const send=msg=>{if(!disposed) return panel.webview.postMessage(msg)}
   const onState=frame=>{latest=frame.state;send(latest)}
@@ -18,9 +20,11 @@ function attachResidentPanel(panel,client,initialState) {
   client.on('state',onState)
   client.on('pty.output',onOutput)
   client.on('pty.exit',onExit)
-  panel.webview.onDidReceiveMessage(async req=>{
+  const messages=panel.webview.onDidReceiveMessage(async req=>{
     if(disposed) return
     try {
+      const handled=composer(req)
+      if(handled) return await handled
       if(req?.type==='ready') return send(latest)
       if(req?.type==='openNative') {
         if(currentId && currentId!==req.id) await client.detach(currentId).catch(()=>{})
@@ -38,8 +42,10 @@ function attachResidentPanel(panel,client,initialState) {
       await client.rpc(req)
     } catch(error) {send({type:'error',message:error.message})}
   })
-  panel.onDidDispose(()=>{
+  const lifetime=panel.onDidDispose(()=>{
     disposed=true
+    messages?.dispose?.()
+    lifetime?.dispose?.()
     client.off('state',onState)
     client.off('pty.output',onOutput)
     client.off('pty.exit',onExit)
@@ -52,6 +58,8 @@ function activate(context) {
   const api=vscode
   const projects=new Map()
   const {window,workspace,commands}=api
+  const host=registerDraftCommands(api)
+  context.subscriptions.push(host)
   const key=root=>path.resolve(root).toLowerCase()
   const ready=folder=>{
     if(!folder || folder.uri.scheme!=='file' || !workspace.isTrusted) return false
@@ -74,7 +82,7 @@ function activate(context) {
           .map(d=>api.Uri.joinPath(uri,d))
       })
       panel.onDidDispose(()=>{panel=null})
-      attachResidentPanel(panel,client,initial.state)
+      attachResidentPanel(panel,client,initial.state,root,host)
       panel.webview.html=render(panel.webview,uri)
     }
     function dispose() {
@@ -111,7 +119,7 @@ function activate(context) {
           .map(d=>api.Uri.joinPath(uri,d))
       })
       panel.onDidDispose(()=>{panel=null;connection=null})
-      connection=attachPanel(api,panel,room)
+      connection=attachPanel(api,panel,room,host)
       panel.webview.html=render(panel.webview,uri)
     }
     function dispose() {
