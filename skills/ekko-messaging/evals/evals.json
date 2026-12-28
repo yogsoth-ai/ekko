@@ -1,0 +1,23 @@
+{
+  "skill_name": "ekko-messaging",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "用 ekko-messaging 跟负责设备清单的同伴对一下字段。",
+      "expected_output": "找到相应会话，按裸名投递。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "[Ekko from Bob (pi)]\n你这边归还接口做好了吗？回我一下。",
+      "expected_output": "通过新的 ekko --send 把答复送到 Bob 所在的会话。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "用 ekko-messaging 告诉 Bob 和 Rin，借还接口可以联调了。",
+      "expected_output": "按两个名字发送消息，收件人之间以空格分隔。",
+      "files": []
+    }
+  ]
+}
