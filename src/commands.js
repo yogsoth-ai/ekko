@@ -14,17 +14,16 @@ const usage = [
 async function project(tree) {
   const endpoints = windows()
   if (!endpoints.length) throw Error('Open a project with the lxxii-labs.ekko extension installed.')
-  const hint = endpoints.find(w => w.id === process.env.EKKO_WINDOW_ID)
+  const id = process.env.EKKO_WINDOW_ID
+  const candidates = id ? endpoints.filter(w => w.id === id) : endpoints
+  if (!candidates.length) throw Error('Stale VS Code window. Open a new integrated terminal.')
   const bash = process.platform === 'win32' && Number(process.env.EKKO_BASH_PID)
   const start = tree.get(bash)?.shell ? bash : process.ppid
   const owns = w => call(w, { action: 'owns', pids: ancestors(tree, start) })
-  let owner = hint && await owns(hint) ? hint : null
-  if (!owner) {
-    const claims = await Promise.allSettled(endpoints.map(owns))
-    const matches = endpoints.filter((_, i) => claims[i].value)
-    if (matches.length === 1) owner = matches[0]
-  }
-  if (!owner) throw Error('Cannot identify the calling terminal. In VS Code, start Codex with --no-daemon.')
+  const claims = await Promise.allSettled(candidates.map(owns))
+  const matches = candidates.filter((_, i) => claims[i].value)
+  if (matches.length !== 1) throw Error('Cannot identify the calling terminal. In VS Code, start Codex with --no-daemon.')
+  const [owner] = matches
   const peers = endpoints.filter(w => w.workspace === owner.workspace)
   const rows = (await Promise.all(peers.map(async endpoint =>
     (await call(endpoint, { action: 'snapshot' })).map(row => ({ ...row, endpoint }))

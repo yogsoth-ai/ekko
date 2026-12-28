@@ -16,7 +16,6 @@ test('CLI scopes by caller, lists JSON-ready titles and checks names across type
     [randomUUID(), [{ pid: 8, title: 'Another (cc)' }]]
   ]) {
     const endpoint = { id: randomUUID(), key: randomUUID(), workspace: key }
-    if (key !== workspace) process.env.EKKO_WINDOW_ID = endpoint.id
     const server = await listen(endpoint, req => {
       if (req.action === 'owns') return rows.includes(self) && req.pids.includes(self.pid)
       if (req.action === 'snapshot') return rows
@@ -48,6 +47,33 @@ test('CLI scopes by caller, lists JSON-ready titles and checks names across type
   for (const args of [['--list', 'x'], ['--icon'], ['--icon', '--list'], ['--name', 'A', 'B']]) {
     await assert.rejects(invoke(...args))
   }
+})
+
+test('a stale or conflicting window ID cannot route a command to another window', async t => {
+  const tree = new Map([[process.ppid, { type: 'codex' }], [6, { type: 'pi' }]])
+  const owner = { id: randomUUID(), key: randomUUID(), workspace: randomUUID() }
+  const other = { id: randomUUID(), key: randomUUID(), workspace: randomUUID() }
+  const actions = []
+  for (const window of [owner, other]) {
+    const server = await listen(window, request => {
+      if (request.action === 'owns') return window === owner
+      actions.push(request.action)
+      if (request.action === 'snapshot') return [
+        { pid: process.ppid, title: 'Rin (codex)' }, { pid: 6, title: 'Bob (pi)' }
+      ]
+    })
+    t.after(() => server.dispose())
+  }
+  t.after(() => { delete process.env.EKKO_WINDOW_ID })
+  for (const id of [randomUUID(), other.id]) {
+    process.env.EKKO_WINDOW_ID = id
+    for (const args of [['--list'], ['--name', 'A'], ['--icon', 'openai'], ['--send', 'hi', '--to', 'Bob']]) {
+      await assert.rejects(run(args, tree), /window|terminal/i)
+    }
+  }
+  assert.deepEqual(actions, [])
+  process.env.EKKO_WINDOW_ID = owner.id
+  assert.deepEqual(await run(['--list'], tree), ['Rin (codex)', 'Bob (pi)'])
 })
 
 test('contributed fonts deduplicate glyphs within a font and skip aliases', () => {
