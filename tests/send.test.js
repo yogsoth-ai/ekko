@@ -29,7 +29,7 @@ test('preflight protects the whole batch and reports transport errors per recipi
   assert.deepEqual(deliveries, [])
   await assert.rejects(send('Hi\r\n"你好"', '--to', 'Bob', 'bOB', 'K'), /Bob.*K.*closed/s)
   assert.equal(deliveries.length, 1)
-  assert.equal(deliveries[0].message, '[Ekko from Rin (codex)]\nHi\n"你好"')
+  assert.equal(deliveries[0].message, '[Ekko from Rin (codex)] Hi\n"你好"')
 })
 
 test('serialize complete pastes and recheck the terminal before Enter', async () => {

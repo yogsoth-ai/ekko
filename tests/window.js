@@ -68,7 +68,7 @@ exports.run = async () => {
     await sync('sent')
     // VS Code uses CR for pasted line breaks as well as Enter.
     const inbox = () => read(base + '-inbox').replace(/\r\n?/g, '\n')
-    const frame = (from, body) => '\x1b[200~[Ekko from ' + from + ' (codex)]\n' + body + '\x1b[201~\n'
+    const frame = (from, body) => '\x1b[200~[Ekko from ' + from + ' (codex)] ' + body + '\x1b[201~\n'
     const first = frame('Rin', 'Hi "Bob"\nD:\\My Files\\')
     await wait(() => role === 'C' || inbox().endsWith('\n'))
     assert.equal(inbox(), role === 'C' ? '' : first)

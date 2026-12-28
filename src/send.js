@@ -13,7 +13,7 @@ async function send(tree, rows, self, text, names) {
   const body = text.replaceAll('\r\n', '\n')
   validate(body)
   const sender = roster([self]).length ? self.title : 'terminal'
-  const message = '[Ekko from ' + sender + ']\n' + body
+  const message = '[Ekko from ' + sender + '] ' + body
   const targets = recipients(rows, names).map(row => {
     const live = agent(tree, row.pid)
     if (!live || live.type !== row.type) throw Error('No live agent in ' + row.title)
