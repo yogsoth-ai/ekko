@@ -1,0 +1,24 @@
+const vscode = require('vscode')
+const { randomUUID } = require('node:crypto')
+const { setTimeout: delay } = require('node:timers/promises')
+const { workspaceKey, listen } = require('./ipc')
+
+async function snapshot() {
+  return Promise.all(vscode.window.terminals.filter(t => !t.exitStatus).map(async terminal => ({
+    pid: await Promise.race([terminal.processId, delay(800, undefined, { ref: false })]),
+    title: terminal.name
+  })))
+}
+
+async function handle(request) {
+  if (request.action === 'snapshot') return snapshot()
+  throw Error('Unknown Ekko action.')
+}
+
+exports.activate = async context => {
+  const id = randomUUID()
+  const endpoint = { id, key: randomUUID(), workspace: workspaceKey(vscode.workspace, id) }
+  context.environmentVariableCollection.persistent = false
+  context.environmentVariableCollection.replace('EKKO_WINDOW_ID', id)
+  context.subscriptions.push(await listen(endpoint, handle))
+}
