@@ -1,6 +1,8 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { parse, processes, agent, caller } = require('../src/processes')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
+const { parse, processes, agent, caller, windowsTree } = require('../src/processes')
 const { roster, recipients } = require('../src/roster')
 
 const tree = parse(String.raw`
@@ -40,6 +42,33 @@ test('identifies four live harnesses and rejects a stale or ambiguous shell', ()
 test('real process table includes this process and parent', async () => {
   const tree = await processes()
   assert.equal(tree.get(process.pid).parent, process.ppid)
+})
+
+test('Windows falls back to CIM if the VS Code process library is unavailable', {
+  skip: process.platform !== 'win32'
+}, async t => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ekko-vscode-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+  const lib = path.join(temp, 'Programs/Microsoft VS Code/resources/app/node_modules.asar.unpacked',
+    '@vscode/windows-process-tree/build/Release/windows_process_tree.node')
+  fs.mkdirSync(path.dirname(lib), { recursive: true })
+  fs.writeFileSync(lib, '')
+  const { stdout } = await promisify(execFile)(process.execPath, ['-e',
+    "require('./src/processes').processes().then(tree => console.log(tree.get(process.pid).parent))"
+  ], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, LOCALAPPDATA: temp, ProgramFiles: temp } })
+  assert.equal(Number(stdout), process.pid)
+})
+
+test('native Windows rows identify the executable without parsing user prompt lines', () => {
+  const rows = [
+    { pid: 10, ppid: 2, name: 'powershell.exe' },
+    { pid: 11, ppid: 10, name: 'node.exe', commandLine: 'node.exe "D:/pi-coding-agent/dist/bundle/cli.js"\n12 10 claude.exe' }
+  ]
+  const tree = windowsTree(rows)
+  assert.deepEqual(agent(tree, 10), { pid: 11, type: 'pi' })
+  assert.equal(tree.size, 2)
 })
 
 test('only exact JSON suffixes qualify, with bare case-insensitive unique addresses', () => {

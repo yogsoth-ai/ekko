@@ -1,5 +1,6 @@
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
+const fs = require('node:fs')
 const path = require('node:path')
 const agents = require('./agents.json')
 
@@ -29,7 +30,38 @@ function parse(output) {
   return tree
 }
 
+// VS Code ships this native snapshotter. Starting CIM for each concurrent CLI can take seconds.
+function desktopProcesses() {
+  const { LOCALAPPDATA, ProgramFiles } = process.env
+  for (const root of [LOCALAPPDATA && path.join(LOCALAPPDATA, 'Programs'), ProgramFiles]) {
+    if (!root || !path.isAbsolute(root)) continue
+    const dir = path.join(root, 'Microsoft VS Code')
+    try {
+      const versions = fs.readdirSync(dir).filter(s => /^[a-f0-9]{10}$/.test(s))
+      for (const version of [...versions, '']) {
+        const binary = path.join(dir, version, 'resources/app/node_modules.asar.unpacked',
+          '@vscode/windows-process-tree/build/Release/windows_process_tree.node')
+        if (!fs.existsSync(binary)) continue
+        const api = require(binary)
+        if (typeof api.getProcessList === 'function') return api
+      }
+    } catch { /* Missing installation or incompatible native build. CIM still works. */ }
+  }
+}
+
+function windowsTree(rows) {
+  return parse(rows.map(({ pid, ppid, name, commandLine }) => {
+    const cmd = name === 'node.exe' ? commandLine?.split(/[\r\n]/, 1)[0] : ''
+    return [pid, ppid, name, cmd].join(' ')
+  }).join('\n'))
+}
+
+const native = win && desktopProcesses()
 async function processes() {
+  if (native) {
+    const list = await new Promise(resolve => native.getProcessList(resolve, 2)).catch(() => null)
+    if (list?.length) return windowsTree(list)
+  }
   const { stdout } = await promisify(execFile)(command, args, { windowsHide: true, timeout: 12000, maxBuffer: 8 * 1024 * 1024 })
   return parse(stdout)
 }
@@ -60,4 +92,4 @@ function agent(tree, root) {
   if (hits.length === 1) return hits[0]
 }
 
-module.exports = { parse, processes, ancestors, caller, agent }
+module.exports = { parse, windowsTree, processes, ancestors, caller, agent }
