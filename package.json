@@ -12,7 +12,8 @@
   "files": ["bin/**", "src/**", "scripts/**"],
   "scripts": {
     "postinstall": "node scripts/install.js",
-    "test": "node --test \"tests/*.test.js\""
+    "test": "node --test \"tests/*.test.js\"",
+    "test:desktop": "node tests/desktop.js"
   },
   "engines": {
     "node": ">=22",
