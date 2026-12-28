@@ -1,12 +1,14 @@
 const { windows, call } = require('./ipc')
 const { processes, ancestors, caller, agent } = require('./processes')
 const { roster } = require('./roster')
+const { send } = require('./send')
 
 const usage = [
   'ekko --list',
   'ekko --name "Sirelia"',
   'ekko --icon list',
-  'ekko --icon "openai"'
+  'ekko --icon "openai"',
+  'ekko --send "message" --to "Bob" "Rin"'
 ].join('\n')
 
 async function project(tree) {
@@ -33,10 +35,12 @@ async function run(args, tree) {
   if (!args.length || (command === '--help' && args.length === 1)) return usage
   const list = command === '--list' && args.length === 1
   const edit = ['--name', '--icon'].includes(command) && args.length === 2
-  if (!list && !edit) throw Error(usage)
+  const delivery = command === '--send' && args[2] === '--to' && args.length >= 4
+  if (!list && !edit && !delivery) throw Error(usage)
   if (edit && (!value.trim() || /[\x00-\x1f\x7f-\x9f]/.test(value))) throw Error(usage)
   tree ??= await processes()
   const { self, rows } = await project(tree)
+  if (delivery) return send(tree, rows, self, value, args.slice(3))
   const { endpoint, pid } = self
   const titles = rows.map(row => row.title)
   if (list) return titles
