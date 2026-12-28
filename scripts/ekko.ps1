@@ -6,5 +6,6 @@ if (!$PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -eq 'Le
         $value
     })
 }
-& node "$PSScriptRoot\node_modules\ekko\bin\ekko.js" @args
+$basedir = $PSScriptRoot
+& node "$basedir/node_modules/ekko/bin/ekko.js" $args
 exit $LASTEXITCODE
