@@ -1,0 +1,58 @@
+const { windows, call } = require('./ipc')
+const { processes, ancestors, caller, agent } = require('./processes')
+const { roster } = require('./roster')
+
+const usage = [
+  'ekko --list',
+  'ekko --name "Sirelia"',
+  'ekko --icon list',
+  'ekko --icon "openai"'
+].join('\n')
+
+async function project(tree) {
+  const endpoints = windows()
+  if (!endpoints.length) throw Error('Open a project with the lxxii-labs.ekko extension installed.')
+  const hint = endpoints.find(w => w.id === process.env.EKKO_WINDOW_ID)
+  const owns = w => call(w, { action: 'owns', pids: ancestors(tree, process.ppid) })
+  let owner = hint && await owns(hint) ? hint : null
+  if (!owner) {
+    const claims = await Promise.allSettled(endpoints.map(owns))
+    const matches = endpoints.filter((_, i) => claims[i].value)
+    if (matches.length === 1) owner = matches[0]
+  }
+  if (!owner) throw Error('Cannot identify the calling terminal. In VS Code, start Codex with --no-daemon.')
+  const peers = endpoints.filter(w => w.workspace === owner.workspace)
+  const rows = (await Promise.all(peers.map(async endpoint =>
+    (await call(endpoint, { action: 'snapshot' })).map(row => ({ ...row, endpoint }))
+  ))).flat()
+  return { self: caller(tree, rows), rows: roster(rows) }
+}
+
+async function run(args, tree) {
+  const [command, value] = args
+  if (!args.length || (command === '--help' && args.length === 1)) return usage
+  const list = command === '--list' && args.length === 1
+  const edit = ['--name', '--icon'].includes(command) && args.length === 2
+  if (!list && !edit) throw Error(usage)
+  if (edit && (!value.trim() || /[\x00-\x1f\x7f-\x9f]/.test(value))) throw Error(usage)
+  tree ??= await processes()
+  const { self, rows } = await project(tree)
+  const { endpoint, pid } = self
+  const titles = rows.map(row => row.title)
+  if (list) return titles
+  if (command === '--icon') {
+    if (value === 'list') return call(endpoint, { action: 'icons' })
+    if (!/^[\w-]+$/.test(value) || value.startsWith('--')) throw Error(usage)
+    return call(endpoint, { action: 'edit', pid, icon: value })
+  }
+  const name = value.trim()
+  if (roster([{ title: name }]).length) throw Error('Pass the bare name. Ekko adds the agent type.')
+  if (rows.some(row => row.pid !== pid && row.name.toLowerCase() === name.toLowerCase())) {
+    throw Error('Name already in use: ' + name + '\n' + JSON.stringify(titles))
+  }
+  const live = agent(tree, pid)
+  if (!live) throw Error('Expected one running agent in the calling terminal.')
+  return call(endpoint, { action: 'edit', pid, title: name + ' (' + live.type + ')' })
+}
+
+module.exports = { run, usage }

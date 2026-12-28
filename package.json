@@ -8,6 +8,7 @@
   "license": "UNLICENSED",
   "repository": "https://github.com/lxxii-labs/ekko.git",
   "main": "./src/extension.js",
+  "bin": { "ekko": "bin/ekko.js" },
   "files": ["bin", "src", "scripts", "skills"],
   "scripts": {
     "test": "node --test \"tests/*.test.js\""
