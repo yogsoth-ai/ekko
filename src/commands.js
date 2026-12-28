@@ -15,7 +15,9 @@ async function project(tree) {
   const endpoints = windows()
   if (!endpoints.length) throw Error('Open a project with the lxxii-labs.ekko extension installed.')
   const hint = endpoints.find(w => w.id === process.env.EKKO_WINDOW_ID)
-  const owns = w => call(w, { action: 'owns', pids: ancestors(tree, process.ppid) })
+  const bash = process.platform === 'win32' && Number(process.env.EKKO_BASH_PID)
+  const start = tree.get(bash)?.shell ? bash : process.ppid
+  const owns = w => call(w, { action: 'owns', pids: ancestors(tree, start) })
   let owner = hint && await owns(hint) ? hint : null
   if (!owner) {
     const claims = await Promise.allSettled(endpoints.map(owns))
@@ -27,7 +29,7 @@ async function project(tree) {
   const rows = (await Promise.all(peers.map(async endpoint =>
     (await call(endpoint, { action: 'snapshot' })).map(row => ({ ...row, endpoint }))
   ))).flat()
-  return { self: caller(tree, rows), rows: roster(rows) }
+  return { self: caller(tree, rows, start), rows: roster(rows) }
 }
 
 async function run(args, tree) {

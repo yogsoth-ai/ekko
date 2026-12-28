@@ -18,7 +18,7 @@ test('CLI scopes by caller, lists JSON-ready titles and checks names across type
     const endpoint = { id: randomUUID(), key: randomUUID(), workspace: key }
     if (key !== workspace) process.env.EKKO_WINDOW_ID = endpoint.id
     const server = await listen(endpoint, req => {
-      if (req.action === 'owns') return rows.includes(self)
+      if (req.action === 'owns') return rows.includes(self) && req.pids.includes(self.pid)
       if (req.action === 'snapshot') return rows
       if (req.action === 'icons') return ['openai', 'history']
       edits.push(req)
@@ -28,6 +28,14 @@ test('CLI scopes by caller, lists JSON-ready titles and checks names across type
   }
   const invoke = (...args) => run(args, tree)
   assert.deepEqual(await invoke('--list'), ['Bob (pi)'])
+  if (process.platform === 'win32') {
+    process.env.EKKO_BASH_PID = '47'
+    const detached = new Map([[47, { shell: true, parent: 48 }], [48, { type: 'pi' }]])
+    self.pid = 48
+    assert.deepEqual(await run(['--list'], detached), ['Bob (pi)'])
+    self.pid = process.ppid
+    delete process.env.EKKO_BASH_PID
+  }
   await assert.rejects(invoke('--name', 'bob'), /already.*\["Bob \(pi\)"\]/s)
   for (const value of [' ', 'X\nY', 'Rin (pi)']) await assert.rejects(invoke('--name', value))
   assert.equal(edits.length, 0)

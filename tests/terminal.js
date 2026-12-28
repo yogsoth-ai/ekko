@@ -12,9 +12,15 @@ setInterval(() => {
   const { args, out } = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.unlinkSync(file)
   const win = process.platform === 'win32'
+  const bash = process.env.ProgramFiles + '/Git/bin/bash.exe'
+  const useBash = win && process.env.EKKO_ROLE === 'B' && fs.existsSync(bash)
   const quote = s => "'" + s.replaceAll("'", "''") + "'"
-  const cmd = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ekko ' + args.map(quote).join(' ')
-  execFile(win ? 'powershell.exe' : 'ekko', win ? ['-NoProfile', '-Command', cmd] : args,
+  const cmd = 'ekko ' + args.map(quote).join(' ')
+  const command = useBash ? [bash, ['-c', 'eval -- "$PI_BASH_COMMAND"']]
+    : win ? ['powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + cmd]]
+      : ['ekko', args]
+  if (useBash) process.env.PI_BASH_COMMAND = cmd
+  execFile(...command,
     { cwd: __dirname, windowsHide: true }, (error, stdout, stderr) => {
       fs.writeFileSync(out + '.tmp', JSON.stringify({ ok: !error, output: (stdout + stderr).trim() }))
       fs.renameSync(out + '.tmp', out)
