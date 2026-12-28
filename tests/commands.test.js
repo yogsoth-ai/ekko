@@ -1,3 +1,4 @@
+require('./home')
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
@@ -15,6 +16,7 @@ test('CLI scopes by caller, lists JSON-ready titles and checks names across type
     [randomUUID(), [{ pid: 8, title: 'Another (cc)' }]]
   ]) {
     const endpoint = { id: randomUUID(), key: randomUUID(), workspace: key }
+    if (key !== workspace) process.env.EKKO_WINDOW_ID = endpoint.id
     const server = await listen(endpoint, req => {
       if (req.action === 'owns') return rows.includes(self)
       if (req.action === 'snapshot') return rows
