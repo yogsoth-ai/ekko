@@ -10,6 +10,7 @@ node_modules/
 /channel/
 
 # Agents
+/.mcp.json
 .codex/
 /.claude/
 /.gemini/settings.json
