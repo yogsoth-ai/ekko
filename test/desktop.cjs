@@ -134,12 +134,15 @@ exports.run = async () => {
     }
     assert.equal(new Set(pids).size, 6)
     assert.ok(pids.every(pid => pid > 0))
-    const listing = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-Command',
-      'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,Name | ' +
-        'Where-Object { $_.CreationDate -ge [DateTimeOffset]::FromUnixTimeMilliseconds(' + started + ').LocalDateTime } | ' +
-        'Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'
-    ], { windowsHide: true })
-    const processes = JSON.parse(listing.stdout)
+    async function snapshot() {
+      const listing = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+        '$rows = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,Name | ' +
+          'Where-Object { $_.CreationDate -ge [DateTimeOffset]::FromUnixTimeMilliseconds(' + started + ').LocalDateTime } | ' +
+          'Select-Object ProcessId,ParentProcessId,CreationDate,Name; ConvertTo-Json -Compress -InputObject @($rows)'
+      ], { windowsHide: true })
+      return JSON.parse(listing.stdout)
+    }
+    const processes = await snapshot()
     const owned = new Set(pids)
     for (const pid of owned) {
       for (const row of processes) if (row.ParentProcessId === pid) owned.add(row.ProcessId)
@@ -175,9 +178,16 @@ exports.run = async () => {
     await assert.rejects(ekko('--send', 'closed', '--to', rows[0][1]), /Not running/)
     await ekko('--close', ...rows.slice(1).map(row => row[1]))
     assert.ok(managed.every(t => !window.terminals.includes(t)), 'Managed terminals remained')
-    await until(() => children.every(({ ProcessId }) => {
-      try { process.kill(ProcessId, 0); return false } catch { return true }
-    }), 'A managed process remained after close')
+    // Windows reuses PIDs quickly. Only follow the original process instances.
+    let remaining = children
+    for (let i = 0; remaining.length && i < 16; i++) {
+      if (i) await delay(i < 3 ? 500 : 3000)
+      const live = await snapshot()
+      remaining = remaining.filter(child => live.some(p =>
+        p.ProcessId === child.ProcessId && p.CreationDate === child.CreationDate))
+      if (remaining.length && i === 2) log('Still exiting ' + remaining.map(p => p.Name).join(' '))
+    }
+    assert.deepEqual(remaining, [], 'A managed process remained after close')
     assert.equal((await ekko('--list')).split(/\r?\n/).length, 1)
     assert.equal(window.activeTerminal, other)
     assert.deepEqual(changes, [])
