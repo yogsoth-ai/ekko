@@ -2,24 +2,31 @@
 $ErrorActionPreference = 'Stop'
 $name = 'check-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
 $started = @()
+$replies = @{}
 try {
     foreach ($provider in 'codex', 'claude', 'pi') {
         $script = Join-Path $PSScriptRoot "$provider.ps1"
         & $script -Start $name
         if ($LASTEXITCODE) { throw "Could not start $provider" }
-        $started += $script
+        $started += $provider
 
         $word = [guid]::NewGuid().ToString('N').Substring(0, 10)
-        $first = (& $script $name "Reply with only this code, exactly as written: $word") -join "`n"
-        if ($LASTEXITCODE -or $first -cne $word) { throw "$provider failed the first reply check" }
+        $prompt = "Reply now with just $word. When I send a second code next turn, reply only with the first code, a slash, and the second code."
+        $replies[$provider] = (& $script $name $prompt) -join "`n"
+        if ($LASTEXITCODE -or $replies[$provider] -cne $word) { throw "$provider failed the first reply check" }
+    }
 
-        $next = ('Repeat your last answer exactly. Nothing else.' | & $script $name) -join "`n"
-        if ($LASTEXITCODE -or $next -cne $word) { throw "$provider lost the conversation" }
-        Write-Output "PASS $provider"
+    $previous = $started[-1]
+    foreach ($provider in $started) {
+        $next = ($replies[$previous] | & "$PSScriptRoot\$provider.ps1" $name) -join "`n"
+        $expected = "$($replies[$provider])/$($replies[$previous])"
+        if ($LASTEXITCODE -or $next -cne $expected) { throw "$previous -> $provider expected $expected, got $next" }
+        Write-Output "PASS $previous -> $provider"
+        $previous = $provider
     }
 } finally {
-    foreach ($script in $started) {
-        & $script -Stop $name
-        if ($LASTEXITCODE) { Write-Warning "Could not stop $script $name" }
+    foreach ($provider in $started) {
+        & "$PSScriptRoot\$provider.ps1" -Stop $name
+        if ($LASTEXITCODE) { Write-Warning "Could not stop $provider $name" }
     }
 }
