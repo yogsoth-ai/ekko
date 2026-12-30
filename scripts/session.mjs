@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
 
 // Only these fixed commands reach the shell. Prompts travel as UTF-8 JSON.
 const commands = {
@@ -115,9 +116,7 @@ async function listen(pipe, provider, name) {
       try {
         const { stop, text } = JSON.parse(body)
         if (stop) {
-          close()
-          child.stdin.end()
-          await closed
+          await shutdown()
           return socket.end(JSON.stringify({ reply: 'Stopped ' + name }))
         }
         if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
@@ -142,12 +141,24 @@ async function listen(pipe, provider, name) {
   const close = () => { if (server.listening) server.close() }
   const closed = once(child, 'close').then(close)
   child.stdin.on('error', close)
-  const ready = open(child, provider)
+  async function shutdown() {
+    close()
+    child.stdin.end()
+    await Promise.race([closed, delay(3000, null, { ref: false })])
+    // Windows CLI shims run under cmd.exe. Limit fallback cleanup to our own child tree.
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      execFileSync(process.env.SystemRoot + '\\System32\\taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true })
+      await closed
+    }
+  }
+  const ready = Promise.race([
+    open(child, provider),
+    delay(30000, null, { ref: false }).then(() => { throw Error(provider + ' startup timed out') })
+  ])
   try {
     await ready
   } catch (err) {
-    child.stdin.end()
-    close()
+    await shutdown()
     throw err
   }
 }
@@ -163,7 +174,7 @@ async function startHost(provider, name) {
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Start-Process -WindowStyle Hidden -FilePath $env:EKKO_NODE -ArgumentList $env:EKKO_START -ErrorAction Stop'
     ], { windowsHide: true, env: { ...process.env, EKKO_NODE: process.execPath, EKKO_START: args } })
-    const [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(30000) })
+    const [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(40000) })
     await readReply(socket)
   } finally {
     server.close()
