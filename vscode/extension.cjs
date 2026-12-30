@@ -1,4 +1,6 @@
 const { randomUUID } = require('node:crypto')
+const { existsSync } = require('node:fs')
+const { join } = require('node:path')
 const vscode = require('vscode')
 
 exports.activate = async context => {
@@ -10,4 +12,6 @@ exports.activate = async context => {
   const env = context.environmentVariableCollection
   env.persistent = false
   env.replace('EKKO_WORKSPACE_ID', scope)
+  const cli = join(context.extensionPath, 'cli')
+  if (existsSync(join(cli, 'ekko.ps1'))) env.prepend('PATH', cli + ';')
 }

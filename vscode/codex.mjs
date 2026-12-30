@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { attach } from './bridge.mjs'
+import manifest from './package.json' with { type: 'json' }
 
 const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
 const token = randomBytes(32).toString('hex')
@@ -79,7 +80,7 @@ async function run() {
     }
   }
   ws.onclose = stop
-  await rpc('initialize', { clientInfo: { name: 'ekko', version: '0.3.0' } })
+  await rpc('initialize', { clientInfo: { name: 'ekko', version: manifest.version } })
   ws.send(JSON.stringify({ method: 'initialized' }))
   tui = spawn(shell, ['-NoProfile', '-Command',
     'codex --remote ' + url + ' --remote-auth-token-env EKKO_CODEX_AUTH'

@@ -17,15 +17,13 @@ async function launch() {
   if (!code) throw Error('VS Code is missing from PATH')
   const exe = path.resolve(code, '../../Code.exe')
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ekko-vscode-'))
-  const prefix = path.join(temp, 'npm test')
   const workspace = path.join(repo, 'node_modules')
   fs.mkdirSync(workspace, { recursive: true })
   const root = fs.mkdtempSync(path.join(workspace, 'ekko-workspace-'))
-  const folder = path.join(prefix, 'node_modules/@yogsoth-ai/ekko/vscode')
+  const local = path.join(temp, 'npm test')
+  const folder = path.join(local, '.vscode/extensions/ekko-terminals')
   const base = { ...process.env, EKKO_TEST_ROOT: root,
-    EKKO_TEST_CLI: path.join(prefix, 'ekko.ps1'), EKKO_TEST_LIVE: process.argv.includes('--live') ? '1' : '' }
-  const pathKey = Object.keys(base).find(key => key.toLowerCase() === 'path')
-  base[pathKey] = prefix + ';' + base[pathKey]
+    EKKO_TEST_CLI: path.join(folder, 'cli/ekko.ps1'), EKKO_TEST_LIVE: process.argv.includes('--live') ? '1' : '' }
   for (const key of ['EKKO_WORKSPACE_ID', 'VSCODE_IPC_HOOK_CLI', 'ELECTRON_RUN_AS_NODE', 'VSCODE_DEV', 'CODEX_THREAD_ID',
     'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete base[key]
   const editors = []
@@ -68,8 +66,9 @@ async function launch() {
     }
   }
   try {
-    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repo, 'scripts/setup.ps1'),
-      '-Prefix', prefix], { cwd: repo, windowsHide: true, timeout: 45000 })
+    fs.mkdirSync(local)
+    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repo, 'scripts/install-workspace.ps1'),
+      '-Workspace', local], { cwd: repo, windowsHide: true, timeout: 45000 })
     if (process.argv.includes('--workspaces')) {
       const shared = path.join(root, 'shared')
       fs.mkdirSync(shared)
@@ -133,7 +132,7 @@ exports.run = async () => {
       name: 'untouched', shellPath: powershell, isTransient: true,
       shellArgs: ['-NoProfile', '-NoExit', '-Command',
         "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.scope', $env:EKKO_WORKSPACE_ID); " +
-        "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.entry', (Get-Command ekko.ps1).Source)"]
+        "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.entry', (Get-Command ekko).Source)"]
     })
     other.show(true)
     await until(() => window.activeTerminal === other, 'No initial terminal')
