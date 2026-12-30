@@ -18,21 +18,22 @@ async function launch() {
   const exe = path.resolve(code, '../../Code.exe')
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ekko-vscode-'))
   const prefix = path.join(temp, 'npm test')
-  const profile = path.join(temp, 'profile')
-  const extensions = path.join(temp, 'extensions')
   const workspace = path.join(repo, 'node_modules')
   fs.mkdirSync(workspace, { recursive: true })
   const root = fs.mkdtempSync(path.join(workspace, 'ekko-workspace-'))
-  const report = path.join(temp, 'report')
   const folder = path.join(prefix, 'node_modules/@yogsoth-ai/ekko/vscode')
-  const env = { ...process.env, EKKO_TEST_ROOT: root, EKKO_TEST_REPORT: report,
+  const base = { ...process.env, EKKO_TEST_ROOT: root,
     EKKO_TEST_CLI: path.join(prefix, 'ekko.ps1'), EKKO_TEST_LIVE: process.argv.includes('--live') ? '1' : '' }
-  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path')
-  env[pathKey] = prefix + ';' + env[pathKey]
+  const pathKey = Object.keys(base).find(key => key.toLowerCase() === 'path')
+  base[pathKey] = prefix + ';' + base[pathKey]
   for (const key of ['EKKO_WORKSPACE_ID', 'VSCODE_IPC_HOOK_CLI', 'ELECTRON_RUN_AS_NODE', 'VSCODE_DEV', 'CODEX_THREAD_ID',
-    'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete env[key]
-  let editor
-  try {
+    'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete base[key]
+  const editors = []
+  async function run(name, target, peer) {
+    const profile = path.join(temp, name + '-profile')
+    const report = path.join(temp, name)
+    const extensions = path.join(temp, name + '-extensions')
+    const env = { ...base, EKKO_TEST_REPORT: report, EKKO_TEST_PEER: peer }
     fs.mkdirSync(extensions)
     fs.mkdirSync(path.join(profile, 'User'), { recursive: true })
     fs.writeFileSync(path.join(profile, 'User/settings.json'), JSON.stringify({
@@ -40,13 +41,12 @@ async function launch() {
       'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none', 'workbench.tips.enabled': false,
       'security.workspace.trust.enabled': preview, 'chat.disableAIFeatures': true
     }))
-    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repo, 'scripts/setup.ps1'),
-      '-Prefix', prefix], { cwd: repo, windowsHide: true, timeout: 45000 })
-    editor = spawn(exe, [
+    const editor = spawn(exe, [
       '--user-data-dir', profile, '--extensions-dir', extensions, '--extensionDevelopmentPath=' + folder,
       ...(preview ? [] : ['--extensionTestsPath=' + __filename]), '--disable-updates', '--disable-telemetry', '--disable-gpu',
-      '--skip-welcome', '--skip-release-notes', '--new-window', root
+      '--skip-welcome', '--skip-release-notes', '--new-window', target
     ], { env, windowsHide: !preview, stdio: 'ignore' })
+    editors.push(editor)
     if (preview) {
       console.log('Isolated workspace ' + root)
       console.log('In its integrated terminal run  ekko --start codex:2 cc:3 pi')
@@ -66,8 +66,27 @@ async function launch() {
       }
       throw Error('Isolated VS Code test failed')
     }
+  }
+  try {
+    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repo, 'scripts/setup.ps1'),
+      '-Prefix', prefix], { cwd: repo, windowsHide: true, timeout: 45000 })
+    if (process.argv.includes('--workspaces')) {
+      const shared = path.join(root, 'shared')
+      fs.mkdirSync(shared)
+      base.EKKO_TEST_ROOT = shared
+      const results = await Promise.allSettled(['a', 'b'].map(name => {
+        const second = path.join(root, name)
+        fs.mkdirSync(path.join(second, 'nested'), { recursive: true })
+        const target = path.join(temp, name + '.code-workspace')
+        fs.writeFileSync(target, JSON.stringify({ folders: [{ path: shared }, { path: second }] }))
+        return run(name, target, path.join(temp, name === 'a' ? 'b' : 'a'))
+      }))
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+    } else {
+      await run('report', root)
+    }
   } finally {
-    if (editor?.pid && editor.exitCode === null) editor.kill()
+    for (const editor of editors) if (editor.pid && editor.exitCode === null) editor.kill()
     for (const dir of [temp, root]) {
       assert.ok(path.dirname(dir) === (dir === temp ? os.tmpdir() : workspace))
       if (preview && dir === root) {
@@ -91,11 +110,12 @@ exports.run = async () => {
   const { EKKO_TEST_ROOT: root, EKKO_TEST_REPORT: file, EKKO_TEST_CLI: cli, EKKO_TEST_LIVE: live } = process.env
   const log = value => fs.appendFileSync(file, value + '\n')
   const env = { ...process.env }
-  const ekko = async (...args) => {
+  const at = async (cwd, ...args) => {
     const { stdout } = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-File', cli, ...args],
-      { cwd: root, env, windowsHide: true, timeout: 90000 })
+      { cwd, env, windowsHide: true, timeout: 90000 })
     return stdout.trim()
   }
+  const ekko = (...args) => at(root, ...args)
   async function until(check, message) {
     for (let i = 0; i < 150; i++) {
       if (await check()) return
@@ -124,6 +144,38 @@ exports.run = async () => {
     log('PASS integrated PowerShell resolves the isolated npm package')
     const changes = []
     window.onDidChangeActiveTerminal(terminal => changes.push(terminal?.name))
+    const peer = process.env.EKKO_TEST_PEER
+    if (peer) {
+      const second = vscode.workspace.workspaceFolders[1].uri.fsPath
+      const nested = path.join(second, 'nested')
+      const outside = path.dirname(root)
+      await assert.rejects(at(outside, '--start', 'pi'), /folder in this VS Code workspace/)
+      const mine = await at(nested, '--start', 'pi')
+      fs.writeFileSync(file + '.id', mine)
+      await until(() => fs.existsSync(peer + '.id'), 'Other workspace failed to start')
+      const theirs = fs.readFileSync(peer + '.id', 'utf8')
+      assert.notEqual(mine, theirs)
+      assert.notEqual(env.EKKO_WORKSPACE_ID, fs.readFileSync(peer + '.scope', 'utf8'))
+      const list = await ekko('--list')
+      assert.equal(list.split(/\r?\n/).length, 2)
+      assert.ok(list.includes(mine) && !list.includes(theirs))
+      for (const cwd of [second, nested, outside]) assert.equal(await at(cwd, '--list'), list)
+      log('PASS both roots and cd share one list. The other window has its own list in the same folder.')
+      for (const id of [theirs, theirs.slice(0, 24)]) {
+        const error = id === theirs ? /Not running/ : /No session matches/
+        await assert.rejects(ekko('--send', 'workspace test', '--to', id), error)
+        await assert.rejects(ekko('--close', id), error)
+      }
+      fs.writeFileSync(file + '.checked', '')
+      await until(() => fs.existsSync(peer + '.checked'), 'Other workspace did not complete isolation checks')
+      assert.equal(await ekko('--list'), list)
+      log('PASS cross-workspace send and close rejected for both full IDs and prefixes')
+      await ekko('--close', mine.slice(0, 24))
+      assert.equal((await ekko('--list')).split(/\r?\n/).length, 1)
+      assert.deepEqual(changes, [])
+      log('PASS clean exit')
+      return
+    }
     const started = Date.now()
     const ids = (await ekko('--start', 'codex:2', 'cc:3', 'pi')).split(/\r?\n/)
     assert.equal(new Set(ids).size, 6)

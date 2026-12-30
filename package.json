@@ -12,6 +12,7 @@
     "preview": "node test/desktop.cjs --preview",
     "test": "node --test test/cli.mjs",
     "check:desktop": "node test/desktop.cjs",
+    "check:workspaces": "node test/desktop.cjs --workspaces",
     "check:live": "node test/desktop.cjs --live"
   },
   "files": [
