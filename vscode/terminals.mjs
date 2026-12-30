@@ -4,6 +4,8 @@ import { createServer } from 'node:net'
 import { join, resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
+import { sessionServer } from './bridge.mjs'
+import { findSession } from './existing.mjs'
 
 function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
   const env = {
@@ -40,14 +42,65 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
   }
 }
 
-export function serve(vscode, scope, observe = () => {}) {
+export function serve(vscode, scope, observe = () => {}, discover = findSession) {
   const terminals = new Map()
   const list = () => Array.from(terminals.values(), entry => entry.row).filter(Boolean)
   const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.exited())
+  const inside = cwd => typeof cwd === 'string' && isAbsolute(cwd) && vscode.workspace.getWorkspaceFolder(vscode.Uri.file(resolve(cwd)))
+  let stopped = false
+
+  async function attach(sessionId, cwd) {
+    if (!inside(cwd)) throw Error('Attach from a folder in this VS Code workspace')
+    if (list().some(row => row.sessionId === sessionId)) return
+    const native = await discover(sessionId)
+    if (!inside(native.cwd)) throw Error('Session is outside this VS Code workspace')
+    if (stopped) throw Error('Workspace closed')
+    const cancel = new AbortController()
+    const entry = { close }
+    const messages = sessionServer(sessionId, async text => {
+      if (!await native.active()) {
+        close()
+        throw Error('Session closed')
+      }
+      return native.ask(text, cancel.signal)
+    }, event => {
+      if (entry.row) observe(list(), entry.row, event)
+    })
+    const stop = requests(({ stop }, client) => {
+      if (stop !== true) throw Error('Expected close')
+      close()
+      client.end(JSON.stringify({ reply: 'Detached ' + sessionId }))
+    })
+    let timer
+    function close() {
+      if (cancel.signal.aborted) return
+      cancel.abort()
+      clearInterval(timer)
+      stop.close()
+      messages.shutdown()
+      terminals.delete(sessionId)
+      if (entry.row) observe(list())
+      entry.row = undefined
+    }
+    if (terminals.has(sessionId)) throw Error('Session is already attaching')
+    terminals.set(sessionId, entry)
+    try {
+      await once(stop.listen(pipeFor(scope, sessionId, 'close')), 'listening', { signal: cancel.signal })
+      await once(messages.listen(pipeFor(scope, sessionId)), 'listening', { signal: cancel.signal })
+      entry.row = { sessionId, provider: native.provider, terminalId: randomUUID(), attached: true }
+      observe(list())
+      timer = setInterval(async () => {
+        if (!await native.active().catch(() => false)) close()
+      }, 2500)
+    } catch (err) {
+      close()
+      throw err
+    }
+  }
 
   async function start(provider, cwd, receipt) {
     if (!['codex', 'cc', 'pi'].includes(provider)) throw Error('Unknown agent')
-    if (!isAbsolute(cwd) || !vscode.workspace.getWorkspaceFolder(vscode.Uri.file(resolve(cwd)))) {
+    if (!inside(cwd)) {
       throw Error('Start agents from a folder in this VS Code workspace')
     }
     const terminalId = randomUUID()
@@ -133,13 +186,13 @@ export function serve(vscode, scope, observe = () => {}) {
     }
   }
 
-  const server = requests((request, socket) => {
+  const server = requests(async (request, socket) => {
     if (request.list === true) {
       socket.end(JSON.stringify({ reply: list() }))
     } else if (request.attach !== undefined) {
-      if (!uuid.test(request.attach)) throw Error('Expected a session UUID')
+      if (typeof request.attach !== 'string' || !uuid.test(request.attach)) throw Error('Expected a session UUID')
       const sessionId = request.attach.toLowerCase()
-      if (!list().some(row => row.sessionId === sessionId)) throw Error('No running session matches ' + sessionId)
+      await attach(sessionId, request.cwd)
       socket.end(JSON.stringify({ reply: sessionId }))
     } else {
       return start(request.provider, request.cwd, socket)
@@ -149,6 +202,7 @@ export function serve(vscode, scope, observe = () => {}) {
   server.listen(workspacePipe(scope))
   return {
     dispose() {
+      stopped = true
       server.close()
       closed.dispose()
       for (const entry of terminals.values()) entry.close()

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, rmdirSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
@@ -11,10 +11,26 @@ import test from 'node:test'
 import { promisify } from 'node:util'
 import { attach } from '../vscode/bridge.mjs'
 import { channel } from '../vscode/channel.mjs'
+import { codexReply, follow } from '../vscode/existing.mjs'
 import { serve } from '../vscode/terminals.mjs'
 import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
+
+test('Codex follows only the new matching turn, never previous or private replies', async t => {
+  const file = join(tmpdir(), randomUUID() + '.jsonl')
+  const id = randomUUID()
+  const prompt = '[Ekko 123] hello'
+  const message = (turn_id, text) => ({ type: 'item_completed', turn_id, thread_id: id,
+    item: { type: 'UserMessage', content: [{ type: 'text', text }] } })
+  const answer = (turn_id, text) => ({ type: 'task_complete', turn_id, last_agent_message: text })
+  const lines = (...events) => events.map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join('')
+  writeFileSync(file, lines(message('old', prompt), answer('old', 'history')))
+  t.after(() => unlinkSync(file))
+  const send = () => appendFileSync(file, lines(message('private', 'hello'), message('current', prompt),
+    answer('private', 'private'), answer('current', '收到')))
+  assert.equal(await follow(file, send, codexReply(id, prompt), AbortSignal.timeout(3000)), '收到')
+})
 
 test('full IDs require the right workspace and only managed sends reach the observer', { timeout: 10000 }, async t => {
   const id = randomUUID()
@@ -244,4 +260,54 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   native.dispose()
   host.dispose()
   await assert.rejects(ekko('--start', 'cc'), /No Ekko terminal host/)
+})
+
+test('attach shows only new native exchanges, and close leaves a borrowed terminal alone', async t => {
+  const cwd = process.cwd()
+  const scope = randomUUID()
+  const [codex, pi, cc] = [randomUUID(), randomUUID(), randomUUID()]
+  const env = { ...process.env, EKKO_WORKSPACE_ID: scope, EKKO_TERMINAL_ID: undefined,
+    PI_SESSION_ID: undefined, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: codex }
+  const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, timeout: 5000 })
+  const vscode = {
+    Uri: { file: path => ({ fsPath: path }) },
+    workspace: { getWorkspaceFolder: uri => uri.fsPath === cwd ? {} : undefined },
+    window: { onDidCloseTerminal: () => ({ dispose() {} }) }
+  }
+  const native = async id => ({
+    provider: id === codex ? 'codex' : id === pi ? 'pi' : 'cc',
+    cwd: [codex, pi, cc].includes(id) ? cwd : tmpdir(),
+    active: async () => true, ask: async text => 'answer ' + text
+  })
+  let state
+  const host = serve(vscode, scope, channel(next => { state = next }), native)
+  t.after(() => host.dispose())
+  await assert.rejects(ekko('--attach', randomUUID()), /outside this VS Code workspace/)
+  await ekko('--attach', pi)
+  assert.equal((await ekko('--send', 'before', '--to', pi)).stdout.trim(), 'answer before')
+  await ekko('--attach', codex)
+  await ekko('--attach', cc)
+  await ekko('--attach', codex)
+  assert.equal(state.agents.length, 3)
+  assert.equal(state.messages.length, 0)
+  assert.match((await ekko('--list')).stdout, new RegExp(codex + '\\s+\\(attached\\)'))
+  await ekko('--send', 'after', '--to', pi, cc)
+  const [p, c, a] = state.agents.map(agent => agent.name)
+  assert.deepEqual(state.messages[0].to, [p, a])
+  assert.equal(state.messages[0].author, c)
+  assert.equal(state.messages.length, 3)
+  env.PI_SESSION_ID = pi
+  await ekko('--send', 'return', '--to', codex.slice(0, 12))
+  assert.equal(state.messages[3].author, p)
+  assert.equal(state.messages[4].body, 'answer return')
+  delete env.PI_SESSION_ID
+  env.CLAUDE_CODE_SESSION_ID = cc
+  await ekko('--send', 'cc', '--to', codex)
+  assert.equal(state.messages[5].author, a)
+  assert.equal((await ekko('--close', codex)).stdout.trim(), 'Detached ' + codex)
+  await assert.rejects(ekko('--send', 'detached', '--to', codex), /Not running/)
+  assert.equal(state.agents.length, 2)
+  delete env.CLAUDE_CODE_SESSION_ID
+  await ekko('--send', 'private', '--to', pi)
+  assert.equal(state.messages.length, 7)
 })

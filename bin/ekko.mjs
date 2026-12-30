@@ -135,7 +135,13 @@ async function deliver(ids, payload) {
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
   const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
-  const from = process.env.EKKO_TERMINAL_ID
+  let from = process.env.EKKO_TERMINAL_ID
+  const native = process.env.PI_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
+  if (!payload.stop && !from && uuid.test(native)) {
+    // An unavailable observer must not prevent direct delivery by UUID.
+    const members = await list().catch(() => [])
+    from = members.find(row => row.attached && row.sessionId === native.toLowerCase())?.terminalId
+  }
   if (!payload.stop && uuid.test(from)) {
     // Every recipient sees the same send ID, even when replies arrive out of order.
     payload = { ...payload, id: randomUUID(), from, to: unique }
@@ -165,7 +171,7 @@ try {
   } else if (action === '--list' && !args.length) {
     const rows = await list()
     console.log('AGENT\tSESSION UUID                        \tTERMINAL UUID')
-    for (const { provider, sessionId, terminalId } of rows) console.log([provider, sessionId, terminalId].join('\t'))
+    for (const { provider, sessionId, terminalId, attached } of rows) console.log([provider, sessionId, attached ? '(attached)' : terminalId].join('\t'))
   } else if (action === '--close') {
     await deliver(args, { stop: true })
   } else if (action === '--send' && args[0]?.trim() && args[1] === '--to') {
