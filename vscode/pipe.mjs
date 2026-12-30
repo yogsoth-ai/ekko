@@ -21,8 +21,13 @@ export function workspacePipe(workspace) {
 }
 
 // One live native session can belong to only one window, even with overlapping roots.
-export function claimSession(id) {
-  return createServer(socket => socket.destroy()).listen(pipe('owner', id))
+export const ownerPipe = id => pipe('owner', id)
+
+export function claimSession(id, scope) {
+  return createServer(socket => {
+    socket.on('error', () => socket.destroy())
+    socket.end(JSON.stringify({ reply: scope }))
+  }).listen(ownerPipe(id))
 }
 
 export function requests(handle) {

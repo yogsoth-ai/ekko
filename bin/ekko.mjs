@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
+import { ownerPipe, pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
-const scope = process.env.EKKO_WORKSPACE_ID
+let scope = process.env.EKKO_WORKSPACE_ID
 const native = process.env.PI_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
 const usage = [
   'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
@@ -161,6 +161,10 @@ async function deliver(ids, payload) {
 
 const [action, ...args] = process.argv.slice(2)
 try {
+  // A previously attached agent may predate the extension's terminal environment.
+  if (!scope && uuid.test(native) && ['--list', '--send', '--close'].includes(action)) {
+    scope = await readReply(connect(ownerPipe(native))).catch(() => undefined)
+  }
   if (!action || action === '--help') {
     console.log(usage)
   } else if (action === '--start') {

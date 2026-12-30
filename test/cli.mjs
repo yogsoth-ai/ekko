@@ -296,7 +296,12 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   assert.equal(state.agents.length, 3)
   assert.equal(state.messages.length, 0)
   assert.match((await ekko('--list')).stdout, new RegExp(codex + '\\s+\\(attached\\)'))
+  env.EKKO_WORKSPACE_ID = secondScope
+  await assert.rejects(ekko('--send', 'wrong window', '--to', pi), /Not running/)
+  delete env.EKKO_WORKSPACE_ID
+  assert.ok((await ekko('--list')).stdout.includes(codex))
   await ekko('--send', 'after', '--to', pi, cc)
+  env.EKKO_WORKSPACE_ID = scope
   const [p, c, a] = state.agents.map(agent => agent.name)
   assert.deepEqual(state.messages[0].to, [p, a])
   assert.equal(state.messages[0].author, c)
@@ -315,6 +320,8 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   delete env.CLAUDE_CODE_SESSION_ID
   await ekko('--send', 'private', '--to', pi)
   assert.equal(state.messages.length, 7)
+  delete env.EKKO_WORKSPACE_ID
+  await assert.rejects(ekko('--list'), /integrated terminal/i)
 })
 
 test('native Claude and Pi can initiate without an inbox, and Pi can gain one without replay', async t => {

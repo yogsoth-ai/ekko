@@ -94,7 +94,7 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
     if (terminals.has(sessionId)) throw Error('Session is already attaching')
     terminals.set(sessionId, entry)
     try {
-      claim = claimSession(sessionId)
+      claim = claimSession(sessionId, scope)
       await once(claim, 'listening', { signal: cancel.signal })
       await once(stop.listen(pipeFor(scope, sessionId, 'close')), 'listening', { signal: cancel.signal })
       await once(messages.listen(pipeFor(scope, sessionId)), 'listening', { signal: cancel.signal })
