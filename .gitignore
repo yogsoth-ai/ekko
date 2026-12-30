@@ -1,6 +1,12 @@
+# Local builds
+node_modules/
+/dist/
+/*.tgz
+*.vsix
+/.worktree/
+
 # Go
 /bin/
-/dist/
 /ekko
 /ekko.exe
 /ekko-init

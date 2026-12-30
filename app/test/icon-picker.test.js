@@ -2,7 +2,8 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { icons } = require('../launch')
+const icons = Object.keys(require('@vscode/codicons/dist/metadata.json'))
+  .filter(name => name !== 'blank' && /^[a-z0-9-]+$/.test(name))
 const { PINNED_ICONS, filterIcons } = require('../media/icon-picker')
 
 test('all curated terminal icons exist in bundled Codicons metadata', () => {
