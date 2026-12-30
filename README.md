@@ -1,43 +1,47 @@
 # Ekko
 
-通过原生会话 ID 向 Codex、Claude Code 和 Pi 发消息。需要 Windows、Node.js 22+ 和已配置好的对应 CLI。
+在 Windows 的 VS Code 工作区里开启原版 Codex、Claude Code、Pi 终端，用原生会话 UUID 直接发消息。你在终端里照常输入。Ekko 不读写终端输入，不模拟按键，不绑定快捷键，也不切换活动终端。
 
 ## 用法
 
-在 PowerShell 里启动一个会话。`--start` 只输出 UUID，直接存进变量即可。
+在已加载 Ekko Terminals 的工作区目录或子目录中运行。下面的 PowerShell 示例打开六个独立的终端。
 
 ```powershell
-$id = ekko --start cc
-ekko --send '你好' --to $id
-ekko --close $id
-```
-
-可以在同一条命令里启动多种 Agent。下面的命令按顺序返回两个 Codex、一个 Claude Code 和三个 Pi 的 ID，每行一个。
-
-```powershell
-$ids = @(ekko --start codex:2 cc pi:3)
-$ids
-ekko --send '只回复 OK' --to $ids[0]
-ekko --send '你擅长什么？' --to $ids
+$ids = @(ekko --start codex:2 cc:3 pi)
+ekko --list
+ekko --send '大家报一下进度' --to $ids
+ekko --send '能帮我检查一下测试吗？' --to $ids[2]
 ekko --close $ids
 ```
 
-- 类型只接受 `codex`、`cc`、`pi`。数量是正整数，省略时为 1，`cc:2` 和 `cc: 2` 都可以。中途启动失败会关闭本批新开的会话。
-- 发送和关闭都可以直接填写完整 ID。一次指定多个 ID 时用空格分隔，重复 ID 只处理一次。群发回复按到达顺序显示，附带对应 ID。任何目标失败时命令返回非零退出码。
-- 同一 Windows 用户在其他终端和目录也能用 ID 访问这些会话。会话在启动目录后台运行，直到 `--close`。关闭会取消排队请求并丢弃上下文。Ekko 只管理自己启动的会话。
+- `--start` 支持 `codex`、`cc`、`pi`。省略数量时启动一个，`cc:3` 和 `cc: 3` 都可以。每行输出一个会话 UUID，顺序与参数一致。启动失败会回收本批终端。工作区没有加载扩展时直接报错。
+- `--list` 列出当前工作区文件夹下由 Ekko 启动的终端。第一列是类型，第二列是原生会话 UUID，第三列是创建终端时由 Ekko 分配的 UUID。VS Code 的公开 API 没有提供内部终端 UUID。
+- `--send` 和 `--close` 使用第二列的完整 ID，或至少四个字符的唯一前缀。前缀冲突时整条命令停止，补长后重试。完整 ID 在同一 Windows 用户的其他目录也能用。
+- `--send` 等待这一轮的回答。多个目标按回复到达顺序输出，附带各自的会话 ID。同一个目标的请求依次处理。若用户正在和目标进行一轮对话，目标可能提示忙，等这一轮结束后再发。
+- `--close` 关闭指定会话及终端。手动关闭标签也会移除对应记录。原版 CLI 负责自己的历史和工具权限。Ekko 不接管原先打开的终端。
 
-## ID 从哪里来
+## 两个入口，同一个会话
 
-| 启动参数 | 原生协议 | ID 来源 |
+VS Code 扩展只管终端生命周期和 ID。发消息时，CLI 根据当前 Windows 用户和会话 UUID 计算本机命名管道地址，直接连接目标适配器。消息和回复都不经过 VS Code 扩展，不建名称表、数据库或持久信箱。
+
+| 类型 | 交互界面 | 消息入口与回复 |
 | --- | --- | --- |
-| `codex` | Codex App Server | `thread/start` 返回的 `thread.id` |
-| `cc` | Claude Code Stream JSON | 通过 `--session-id` 指定 UUID，收到回复时核对 `session_id` |
-| `pi` | Pi RPC | `get_state` 返回的 `sessionId` |
+| `codex` | 原版 `codex --remote` | 每个终端有独立的本机 App Server，使用随机令牌。Ekko 调用 `turn/start`，按线程和轮次 ID 取回复。 |
+| `cc` | 原版 `claude --session-id` | 通过本次启动的钩子连接 Claude 自己的消息管道，按 `prompt_id` 匹配提交和结束事件。 |
+| `pi` | 原版 `pi -e` | 扩展读取当前 `sessionId`，调用 `pi.sendMessage` 显示消息并触发回复。 |
 
-Ekko 根据当前用户和 UUID 直接计算 Windows 命名管道地址，无需注册表、名称或持久化信箱。Codex 使用只读沙箱，Claude Code 和 Pi 禁用工具。
+Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket)受原有入站策略约束。消息帧格式没有稳定性承诺。钩子仅在本次启动中生效，异步钩子的超时是 7 天。Ekko 为它启动的 Claude 进程关闭自动更新检查，避免每个窗口另起一个 npm 进程。
 
-## 安装和验证
+## 隔离验证
 
-在源码目录运行 `npm run setup`，安装或更新全局命令。安装的是独立副本，包含 Windows PowerShell 兼容入口。卸载用 `npm uninstall -g @yogsoth-ai/ekko`。
+本地开发版已在 Windows、Node.js 26、VS Code 1.151.1、Codex 0.180.0、Claude Code 2.1.358 和 Pi 1.12.0 上测试。需要在 PATH 中能找到 `code`、`codex`、`claude`、`pi`。先完成各 CLI 的登录和工作区信任流程。
 
-`npm test` 使用本地回显程序，不调用模型。`npm run check:live` 通过已安装的命令启动三种 CLI，验证独立上下文并关闭测试会话，会消耗六次模型调用额度。
+```powershell
+npm.cmd test
+npm.cmd run check:desktop
+npm.cmd run check:live
+```
+
+第一条只用本地测试程序。后两条在临时 npm 前缀、临时 VS Code 用户目录和扩展目录中运行，通过开发模式加载扩展，结束后清理。桌面检查启动六个真实终端并核对焦点及进程退出。实时检查还会调用模型，验证独立上下文及 Pi 向 Claude 发消息，会消耗模型额度。
+
+`npm.cmd run setup` 只安装或更新全局 npm 命令。它不会安装 VS Code 扩展。测试新版无需运行这条命令。
