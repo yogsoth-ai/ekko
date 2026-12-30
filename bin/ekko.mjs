@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { pipeFor } from '../lib/pipe.mjs'
@@ -15,7 +16,10 @@ const usage = [
 async function readReply(socket) {
   socket.setEncoding('utf8')
   let body = ''
-  for await (const chunk of socket) body += chunk
+  for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
+    body += chunk
+    if (body.endsWith('\n')) break
+  }
   if (!body) throw Error('Session disconnected before replying')
   const { reply, error } = JSON.parse(body)
   if (error) throw Error(error)
@@ -38,7 +42,8 @@ async function start(provider) {
       'Start-Process -WindowStyle Hidden -FilePath $env:EKKO_NODE -ArgumentList $env:EKKO_START -ErrorAction Stop'
     ], { windowsHide: true, env })
     const [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(40000) })
-    return await readReply(socket)
+    const id = await readReply(socket)
+    return { id, socket }
   } finally {
     server.close()
   }
@@ -53,13 +58,13 @@ async function startAll(args) {
     if (!Number.isSafeInteger(count)) throw Error('Invalid count: ' + spec)
     return { provider: match[1], count }
   })
-  const ids = []
+  const sessions = []
   // Limit simultaneous CLI startups and keep the original order even on partial failure.
   const batch = []
   async function collect() {
     const results = await Promise.allSettled(batch.splice(0))
     for (const result of results) {
-      if (result.status === 'fulfilled') ids.push(result.value)
+      if (result.status === 'fulfilled') sessions.push(result.value)
     }
     const failure = results.find(result => result.status === 'rejected')
     if (failure) throw failure.reason
@@ -72,13 +77,13 @@ async function startAll(args) {
       }
     }
     if (batch.length) await collect()
+    // Hosts release unclaimed sessions if this command exits before delivering the IDs.
+    writeFileSync(1, sessions.map(session => session.id).join('\n') + '\n')
+    for (const { socket } of sessions) socket.end('1')
   } catch (err) {
-    // A failed batch must not leave sessions whose IDs the caller never received.
-    await Promise.all(ids.map(id => request(pipeFor(id), { stop: true })
-      .catch(error => console.error('Could not close ' + id + ': ' + error.message))))
+    for (const { socket } of sessions) socket.destroy()
     throw err
   }
-  console.log(ids.join('\n'))
 }
 
 function request(pipe, payload) {

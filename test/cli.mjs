@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,7 +9,7 @@ import test from 'node:test'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 
-test('route by native ID without calling a model', t => {
+test('route by native ID without calling a model', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ekko test '))
   let ids = []
   const piId = randomUUID()
@@ -57,6 +58,13 @@ test('route by native ID without calling a model', t => {
   assert.equal(conflict.code, 1)
   assert.equal(conflict.out, '')
   assert.match(conflict.err, /already in use/)
+  assert.match(ekko('--send', 'hi', '--to', piId).err, /Not running/)
+
+  // A caller that cannot receive its ID must not leave a hidden session behind.
+  const interrupted = spawn(process.execPath, [entry, '--start', 'pi'], { cwd, env, windowsHide: true, timeout: 45000 })
+  interrupted.stdout.destroy()
+  const [exitCode] = await once(interrupted, 'close')
+  assert.equal(exitCode, 1)
   assert.match(ekko('--send', 'hi', '--to', piId).err, /Not running/)
 
   const start = ekko('--start', 'cc:', '2', 'pi')
