@@ -51,7 +51,26 @@ test('full IDs require the right workspace and only managed sends reach the obse
   const sent = JSON.parse((await lines.next()).value)
   assert.ok(sent.id)
   assert.deepEqual(sent, { id: sent.id, from, to: [id], text: body })
-  assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, reply: 'reply ' + body })
+  assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, from, reply: 'reply ' + body })
+})
+
+test('a slow answer still reaches its sender after the question scrolls out of memory', () => {
+  const sender = { provider: 'pi', terminalId: randomUUID(), sessionId: randomUUID() }
+  const receiver = { provider: 'cc', terminalId: randomUUID(), sessionId: randomUUID() }
+  const rows = [sender, receiver]
+  let state
+  const observe = channel(value => { state = value })
+  const question = { id: randomUUID(), from: sender.terminalId, to: [receiver.sessionId], text: 'hello' }
+  observe(rows)
+  observe(rows, receiver, { ...question, from: randomUUID() })
+  assert.equal(state.messages.length, 0)
+  observe(rows, receiver, question)
+  for (let i = 0; i < 200; i++) observe(rows, receiver, { ...question, id: randomUUID() })
+  assert.equal(state.messages.length, 200)
+  assert.ok(!state.messages.some(m => m.id === question.id))
+  observe(rows, receiver, { id: question.id, from: question.from, reply: 'done' })
+  assert.equal(state.messages.at(-1).body, 'done')
+  assert.deepEqual(state.messages.at(-1).to, [state.agents[0].name])
 })
 
 test('list only this workspace and resolve unique session prefixes before delivery', async t => {

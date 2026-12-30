@@ -15,21 +15,20 @@ export function channel(publish) {
       const reply = typeof event.reply === 'string'
       const id = reply ? event.id + '/' + receiver.sessionId : event.id
       if (messages.has(id)) return
-      let author, to, body
+      const sender = rows.find(row => row.terminalId === event.from)
+      const body = reply ? event.reply : event.text
+      if (typeof body !== 'string' || !body.trim()) return
+      let author, to
       if (reply) {
-        const sent = messages.get(event.id)
+        const target = messages.get(event.id)?.author ?? (sender && name(sender))
+        if (!target) return
         author = name(receiver)
-        if (!sent?.to.includes(author)) return
-        to = [sent.author]
-        body = event.reply
+        to = [target]
       } else {
-        const sender = rows.find(row => row.terminalId === event.from)
         if (!sender || !Array.isArray(event.to) || !event.to.includes(receiver.sessionId)) return
         author = name(sender)
         to = event.to.map(id => rows.find(row => row.sessionId === id)).filter(Boolean).map(name)
-        body = event.text
       }
-      if (typeof body !== 'string' || !body.trim()) return
       messages.set(id, { id, stamp: Date.now(), author, to, body })
       if (messages.size > 200) messages.delete(messages.keys().next().value)
     }

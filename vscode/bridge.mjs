@@ -20,7 +20,7 @@ export function attach(env, sessionId, ask, onClose) {
       const reply = await turn
       if (!reply?.trim()) throw Error('Agent returned no text')
       client.end(JSON.stringify({ reply }))
-      if (observed) control.write(JSON.stringify({ id, reply }) + '\n')
+      if (observed) control.write(JSON.stringify({ id, from, reply }) + '\n')
     } finally {
       clients.delete(client)
     }
