@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
-import { connect, createServer } from 'node:net'
-import { dirname, resolve } from 'node:path'
+import { connect } from 'node:net'
+import { dirname } from 'node:path'
 import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
 const usage = [
@@ -70,27 +68,17 @@ async function resolveIds(ids) {
 }
 
 async function start(provider) {
-  // A detached Node child can keep the caller's redirected stdout open on Windows.
-  const receipt = '\\\\.\\pipe\\ekko-start-' + randomUUID()
-  const server = createServer()
-  await once(server.listen(receipt), 'listening')
+  const socket = await workspace()
   try {
-    const env = {
-      ...process.env,
-      EKKO_NODE: process.execPath,
-      EKKO_START: '"' + resolve(import.meta.dirname, '../lib/host.mjs') + '"',
-      EKKO_SESSION: JSON.stringify({ provider, receipt })
-    }
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      'Start-Process -WindowStyle Hidden -FilePath $env:EKKO_NODE -ArgumentList $env:EKKO_START -ErrorAction Stop'
-    ], { windowsHide: true, env })
-    const [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(40000) })
+    socket.write(JSON.stringify({ provider, cwd: process.cwd() }) + '\n')
     const id = await readReply(socket)
+    if (!uuid.test(id)) throw Error('Invalid session UUID from terminal')
     socket.on('error', () => socket.destroy())
     socket.resume()
     return { id, socket }
-  } finally {
-    server.close()
+  } catch (err) {
+    socket.destroy()
+    throw err
   }
 }
 

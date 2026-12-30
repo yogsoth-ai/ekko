@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
-import { execFile, spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { promisify } from 'node:util'
+import { attach } from '../vscode/bridge.mjs'
+import { serve } from '../vscode/terminals.mjs'
 import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
@@ -49,83 +51,97 @@ test('list only this workspace and resolve unique session prefixes before delive
   assert.equal(sends, 1)
 })
 
-test('route by native ID without calling a model', async t => {
+test('launch real terminal options, route by native ID and clean up both ways', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ekko test '))
-  let ids = []
-  const piId = randomUUID()
-  // Only the local echo program and Windows tools are visible to the host.
-  const system = join(process.env.SystemRoot, 'System32')
-  const env = { ...process.env, PATH: [cwd, system, join(system, 'WindowsPowerShell/v1.0')].join(';') }
-  function ekko(...args) {
-    const r = spawnSync(process.execPath, [entry, ...args], { cwd, env, encoding: 'utf8', timeout: 45000, windowsHide: true })
-    if (r.error) throw r.error
-    return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }
-  }
-
-  const shims = ['claude.cmd', 'pi.cmd'].map(file => join(cwd, file))
-  const echo = join(cwd, 'echo.cjs')
-  for (const shim of shims) writeFileSync(shim, '@"' + process.execPath + '" "%~dp0echo.cjs" %*\r\n')
-  writeFileSync(echo, `
-    const send = event => console.log(JSON.stringify(event))
-    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-      const request = JSON.parse(line)
-      if (request.type === 'get_state') return send({ command: 'get_state', success: true, data: { sessionId: '${piId}' } })
-      if (request.type === 'prompt') {
-        send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: request.message }] } })
-        return send({ type: 'agent_settled' })
+  const terminals = new Map()
+  let exited, forceId
+  const vscode = {
+    ThemeIcon: class { constructor(id) { this.id = id } },
+    window: {
+      onDidCloseTerminal(callback) {
+        exited = callback
+        return { dispose() {} }
+      },
+      createTerminal(options) {
+        const id = forceId || randomUUID()
+        const terminal = {
+          options, id,
+          dispose() {
+            terminals.delete(terminal)
+            exited(terminal)
+            peer.destroy()
+          }
+        }
+        const peer = attach(options.env.EKKO_BRIDGE, id, async text => {
+          if (text === 'stall') return new Promise(() => {})
+          return text
+        })
+        terminals.set(terminal, id)
+        return terminal
       }
-      if (request.type === 'control_request') return send({ type: 'control_response', response: { subtype: 'success' } })
-      send({ type: 'result', subtype: 'success', session_id: process.argv.at(-1), result: request.message.content })
-    })
-  `)
+    }
+  }
+  const host = serve(vscode, cwd)
   t.after(() => {
-    if (ids.length) ekko('--close', ...ids)
-    unlinkSync(echo)
-    for (const shim of shims) unlinkSync(shim)
+    host.dispose()
     rmdirSync(cwd)
   })
-
-  const absent = randomUUID()
+  const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, windowsHide: true, timeout: 8000 })
   for (const args of [
     ['--start'], ['--start', 'Atlas'], ['--start', 'claude'], ['--start', 'cc:0'],
     ['--start', 'pi:-1'], ['--start', 'pi:1.5'], ['--send', 'msg', '--to'], ['--close', 'Atlas']
   ]) {
-    assert.equal(ekko(...args).code, 1)
+    await assert.rejects(ekko(...args))
   }
 
-  // Both fake Pi instances return the same ID. Neither should remain after failure.
-  const conflict = ekko('--start', 'pi:2')
-  assert.equal(conflict.code, 1)
-  assert.equal(conflict.out, '')
-  assert.match(conflict.err, /already in use/)
-  assert.match(ekko('--send', 'hi', '--to', piId).err, /Not running/)
-
-  // A caller that cannot receive its ID must not leave a hidden session behind.
-  const interrupted = spawn(process.execPath, [entry, '--start', 'pi'], { cwd, env, windowsHide: true, timeout: 45000 })
+  forceId = randomUUID()
+  await assert.rejects(ekko('--start', 'pi:2'), /already in use/)
+  await assert.rejects(ekko('--send', 'x', '--to', forceId), /Not running/)
+  assert.equal(terminals.size, 0)
+  const interrupted = spawn(process.execPath, [entry, '--start', 'pi'], { cwd, windowsHide: true, timeout: 8000 })
   interrupted.stdout.destroy()
   const [exitCode] = await once(interrupted, 'close')
   assert.equal(exitCode, 1)
-  assert.match(ekko('--send', 'hi', '--to', piId).err, /Not running/)
+  await assert.rejects(ekko('--send', 'hi', '--to', forceId), /Not running/)
+  assert.equal(terminals.size, 0)
+  forceId = undefined
 
-  const start = ekko('--start', 'cc:', '2', 'pi')
-  assert.equal(start.code, 0, start.err)
-  ids = start.out.split(/\r?\n/)
-  assert.equal(ids.length, 3)
-  assert.equal(new Set(ids).size, 3)
-  assert.equal(ids[2], piId)
+  const start = await ekko('--start', 'codex:2', 'cc:', '3', 'pi')
+  const ids = start.stdout.trim().split(/\r?\n/)
+  assert.equal(new Set(ids).size, 6)
+  assert.equal(terminals.size, 6)
+  const rows = (await ekko('--list')).stdout.trim().split(/\r?\n/).slice(1).map(row => row.split('\t'))
+  assert.equal(rows.length, 6)
+  assert.equal(new Set(rows.map(row => row[2])).size, 6)
+  assert.deepEqual(ids.map(id => rows.find(row => row[1] === id)[0]), ['codex', 'codex', 'cc', 'cc', 'cc', 'pi'])
+  for (const [terminal, id] of terminals) {
+    assert.equal(terminal.options.env.EKKO_TERMINAL_ID, rows.find(row => row[1] === id)[2])
+    assert.equal(terminal.options.iconPath.id, 'gitlens-commit-view')
+    assert.equal(terminal.options.cwd, cwd)
+    assert.equal(terminal.options.isTransient, true)
+  }
+
   const [id] = ids
-  assert.equal(ekko('--close', id, 'Atlas').code, 1)
+  await assert.rejects(ekko('--close', id, 'Atlas'))
   const text = '中文 "quoted" & $100\n第二行'
-  assert.deepEqual(ekko('--send', text, '--to', id), { code: 0, out: text, err: '' })
-  const replies = ekko('--send', 'yes', '--to', ...ids)
-  assert.equal(replies.code, 0, replies.err)
-  assert.deepEqual(replies.out.split(/\r?\n/).sort(), ids.map(id => '[' + id + '] yes').sort())
+  assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), text)
+  const replies = await ekko('--send', 'yes', '--to', ...ids)
+  assert.deepEqual(replies.stdout.trim().split(/\r?\n/).sort(), ids.map(id => '[' + id + '] yes').sort())
+  const absent = randomUUID()
+  await assert.rejects(ekko('--send', 'hello', '--to', id, absent, id.toUpperCase()), err => {
+    assert.equal(err.stdout.trim(), '[' + id + '] hello')
+    assert.match(err.stderr, /Not running/)
+    return true
+  })
 
-  const partial = ekko('--send', 'hello', '--to', id, absent, id.toUpperCase())
-  assert.equal(partial.code, 1)
-  assert.equal(partial.out, '[' + id + '] hello')
-  assert.match(partial.err, /Not running/)
-  assert.equal(ekko('--close', ...ids).code, 0)
-  assert.match(ekko('--send', 'hi', '--to', id).err, /Not running/)
-  ids = []
+  const manual = [...terminals.keys()].find(terminal => terminal.id === ids.at(-1))
+  manual.dispose()
+  await assert.rejects(ekko('--send', 'hi', '--to', ids.pop()), /Not running/)
+  const stalled = assert.rejects(ekko('--send', 'stall', '--to', id), /Session closed|Not running/)
+  await ekko('--close', ...ids)
+  await stalled
+  assert.equal(terminals.size, 0)
+  await assert.rejects(ekko('--send', 'hi', '--to', id), /Not running/)
+  host.dispose()
+  await assert.rejects(ekko('--start', 'cc'), /No Ekko terminal host/)
 })
