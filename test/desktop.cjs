@@ -29,7 +29,7 @@ async function launch() {
     EKKO_TEST_CLI: path.join(prefix, 'ekko.ps1'), EKKO_TEST_LIVE: process.argv.includes('--live') ? '1' : '' }
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path')
   env[pathKey] = prefix + ';' + env[pathKey]
-  for (const key of ['VSCODE_IPC_HOOK_CLI', 'ELECTRON_RUN_AS_NODE', 'VSCODE_DEV', 'CODEX_THREAD_ID',
+  for (const key of ['EKKO_WORKSPACE_ID', 'VSCODE_IPC_HOOK_CLI', 'ELECTRON_RUN_AS_NODE', 'VSCODE_DEV', 'CODEX_THREAD_ID',
     'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete env[key]
   let editor
   try {
@@ -90,9 +90,10 @@ exports.run = async () => {
   const vscode = require('vscode')
   const { EKKO_TEST_ROOT: root, EKKO_TEST_REPORT: file, EKKO_TEST_CLI: cli, EKKO_TEST_LIVE: live } = process.env
   const log = value => fs.appendFileSync(file, value + '\n')
+  const env = { ...process.env }
   const ekko = async (...args) => {
     const { stdout } = await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-File', cli, ...args],
-      { cwd: root, windowsHide: true, timeout: 90000 })
+      { cwd: root, env, windowsHide: true, timeout: 90000 })
     return stdout.trim()
   }
   async function until(check, message) {
@@ -111,12 +112,15 @@ exports.run = async () => {
     const other = window.createTerminal({
       name: 'untouched', shellPath: powershell, isTransient: true,
       shellArgs: ['-NoProfile', '-NoExit', '-Command',
+        "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.scope', $env:EKKO_WORKSPACE_ID); " +
         "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.entry', (Get-Command ekko.ps1).Source)"]
     })
     other.show(true)
     await until(() => window.activeTerminal === other, 'No initial terminal')
     await until(() => fs.existsSync(file + '.entry'), 'Could not resolve ekko in the integrated terminal')
     assert.equal(fs.realpathSync.native(fs.readFileSync(file + '.entry', 'utf8')), fs.realpathSync.native(cli))
+    env.EKKO_WORKSPACE_ID = fs.readFileSync(file + '.scope', 'utf8')
+    assert.match(env.EKKO_WORKSPACE_ID, /^[a-f0-9-]{36}$/i)
     log('PASS integrated PowerShell resolves the isolated npm package')
     const changes = []
     window.onDidChangeActiveTerminal(terminal => changes.push(terminal?.name))

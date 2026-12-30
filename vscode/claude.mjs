@@ -65,7 +65,7 @@ function listen() {
       socket.on('error', err => finish(err.message))
     })
   }
-  events.listen(hooks, () => attach(bridge, id, ask, () => events.close()))
+  events.listen(hooks, () => attach(process.env, id, ask, () => events.close()))
 }
 
 hook(JSON.parse(readFileSync(0, 'utf8')))

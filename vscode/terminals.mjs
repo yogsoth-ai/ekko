@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { join, relative, isAbsolute } from 'node:path'
+import { join, resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pipeFor, workspacePipe, requests } from './pipe.mjs'
 
-function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
+function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
   const env = {
-    EKKO_BRIDGE: bridge, EKKO_TERMINAL_ID: terminalId,
+    EKKO_BRIDGE: bridge, EKKO_TERMINAL_ID: terminalId, EKKO_WORKSPACE_ID: scope,
     CODEX_THREAD_ID: null, CODEX_SESSION_ID: null, CODEX_TOOL_CALL_ID: null,
     CLAUDE_CODE_MESSAGING_SOCKET: null, CLAUDE_CODE_MESSAGING_TOKEN: null
   }
@@ -40,14 +40,15 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
   }
 }
 
-export function serve(vscode, root) {
+export function serve(vscode, scope) {
   const terminals = new Map()
   const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.exited())
 
   async function start(provider, cwd, receipt) {
     if (!['codex', 'cc', 'pi'].includes(provider)) throw Error('Unknown agent')
-    const path = relative(root, cwd)
-    if (!isAbsolute(cwd) || isAbsolute(path) || path.split(/[\\/]/)[0] === '..') throw Error('Outside workspace')
+    if (!isAbsolute(cwd) || !vscode.workspace.getWorkspaceFolder(vscode.Uri.file(resolve(cwd)))) {
+      throw Error('Start agents from a folder in this VS Code workspace')
+    }
     const terminalId = randomUUID()
     const bridge = '\\\\.\\pipe\\ekko-bridge-' + randomUUID()
     const listener = createServer()
@@ -85,7 +86,7 @@ export function serve(vscode, root) {
     receipt.once('close', abandon)
     try {
       await once(listener.listen(bridge), 'listening', { signal: cancel.signal })
-      terminal = vscode.window.createTerminal(terminalOptions(vscode, provider, cwd, terminalId, bridge))
+      terminal = vscode.window.createTerminal(terminalOptions(vscode, provider, cwd, terminalId, bridge, scope))
       terminals.set(terminal, entry)
       const [connected] = await once(listener, 'connection', { signal: cancel.signal })
       peer = connected
@@ -97,7 +98,7 @@ export function serve(vscode, root) {
       const [hello] = await once(input, 'line', { signal: cancel.signal })
       const { sessionId, error } = JSON.parse(hello)
       if (error) throw Error(error)
-      const address = pipeFor(sessionId, 'close')
+      const address = pipeFor(scope, sessionId, 'close')
       server = requests(async ({ stop }, client) => {
         if (stop !== true) throw Error('Expected close')
         close()
@@ -130,7 +131,7 @@ export function serve(vscode, root) {
     }
   })
   server.on('error', err => console.error('Ekko workspace host:', err.message))
-  server.listen(workspacePipe(root))
+  server.listen(workspacePipe(scope))
   return {
     dispose() {
       server.close()

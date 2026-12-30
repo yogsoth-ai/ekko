@@ -72,7 +72,7 @@ async function run() {
       else call.resolve(result)
     } else if (method === 'thread/started' && !threadId) {
       threadId = params.thread.id
-      bridge = attach(process.env.EKKO_BRIDGE, threadId, ask, stop)
+      bridge = attach(process.env, threadId, ask, stop)
     } else if (method === 'thread/status/changed' && params.threadId === threadId) {
       busy = params.status.type === 'active'
       if (!busy) idle?.()

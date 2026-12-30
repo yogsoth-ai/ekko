@@ -1,8 +1,9 @@
 import { connect } from 'node:net'
 import { pipeFor, requests } from './pipe.mjs'
 
-export function attach(bridge, sessionId, ask, onClose) {
-  const control = connect(bridge)
+export function attach(env, sessionId, ask, onClose) {
+  const address = pipeFor(env.EKKO_WORKSPACE_ID, sessionId)
+  const control = connect(env.EKKO_BRIDGE)
   let pending = Promise.resolve()
   const clients = new Set()
   const messages = requests(async ({ text }, client) => {
@@ -31,6 +32,6 @@ export function attach(bridge, sessionId, ask, onClose) {
     const error = err.code === 'EADDRINUSE' ? 'Session ID already in use' : err.message
     control.end(JSON.stringify({ error }) + '\n')
   })
-  messages.listen(pipeFor(sessionId), () => control.write(JSON.stringify({ sessionId }) + '\n'))
+  messages.listen(address, () => control.write(JSON.stringify({ sessionId }) + '\n'))
   return control
 }

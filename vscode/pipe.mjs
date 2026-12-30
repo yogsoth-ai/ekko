@@ -1,23 +1,23 @@
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
-function pipe(kind, id) {
-  const key = JSON.stringify([homedir(), id.toLowerCase()])
+function pipe(kind, workspace, id = '') {
+  if (!uuid.test(workspace)) throw Error('Open a new integrated terminal in a VS Code workspace with Ekko enabled')
+  const key = JSON.stringify([homedir(), workspace.toLowerCase(), id.toLowerCase()])
   return '\\\\.\\pipe\\ekko-' + kind + '-' + createHash('sha256').update(key).digest('hex')
 }
 
-export function pipeFor(id, kind = 'session') {
+export function pipeFor(workspace, id, kind = 'session') {
   if (typeof id !== 'string' || !uuid.test(id)) throw Error('Expected a session UUID, got: ' + id)
-  return pipe(kind, id)
+  return pipe(kind, workspace, id)
 }
 
-export function workspacePipe(root) {
-  return pipe('workspace', resolve(root))
+export function workspacePipe(workspace) {
+  return pipe('workspace', workspace)
 }
 
 export function requests(handle) {

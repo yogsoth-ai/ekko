@@ -2,9 +2,9 @@
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { dirname } from 'node:path'
 import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
+const scope = process.env.EKKO_WORKSPACE_ID
 const usage = [
   'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   'ekko --list',
@@ -26,15 +26,13 @@ async function readReply(socket) {
 }
 
 async function workspace() {
-  for (let root = process.cwd(); ; root = dirname(root)) {
-    const socket = connect(workspacePipe(root))
-    try {
-      await once(socket, 'connect')
-      return socket
-    } catch (err) {
-      if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
-    }
-    if (root === dirname(root)) throw Error('No Ekko terminal host in this VS Code workspace')
+  const socket = connect(workspacePipe(scope))
+  try {
+    await once(socket, 'connect')
+    return socket
+  } catch (err) {
+    if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
+    throw Error('No Ekko terminal host for this workspace. Open a new integrated terminal.')
   }
 }
 
@@ -132,7 +130,7 @@ async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
-  const targets = unique.map(id => ({ id, pipe: pipeFor(id, payload.stop ? 'close' : 'session') }))
+  const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '
     try {
