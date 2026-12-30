@@ -8,6 +8,7 @@ import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 const scope = process.env.EKKO_WORKSPACE_ID
 const usage = [
   'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
+  'ekko --attach <session-uuid>',
   'ekko --list',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
@@ -37,15 +38,17 @@ async function workspace() {
   }
 }
 
-async function list() {
+async function hostRequest(payload) {
   const socket = await workspace()
-  socket.write('{"list":true}\n')
   try {
+    socket.write(JSON.stringify(payload) + '\n')
     return await readReply(socket)
   } finally {
     socket.destroy()
   }
 }
+
+const list = () => hostRequest({ list: true })
 
 async function resolveIds(ids) {
   let sessions
@@ -156,6 +159,9 @@ try {
     console.log(usage)
   } else if (action === '--start') {
     await startAll(args)
+  } else if (action === '--attach' && args.length === 1 && uuid.test(args[0])) {
+    const attach = args[0].toLowerCase()
+    console.log(await hostRequest({ attach, cwd: process.cwd() }))
   } else if (action === '--list' && !args.length) {
     const rows = await list()
     console.log('AGENT\tSESSION UUID                        \tTERMINAL UUID')

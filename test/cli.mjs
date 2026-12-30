@@ -156,6 +156,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, timeout: 8000 })
   for (const args of [
     ['--start'], ['--start', 'Atlas'], ['--start', 'claude'], ['--start', 'cc:0'],
+    ['--attach'], ['--attach', 'bad1'], ['--attach', randomUUID(), randomUUID()],
     ['--start', 'pi:-1'], ['--start', 'pi:1.5'], ['--send', 'msg', '--to'], ['--close', 'Atlas']
   ]) {
     await assert.rejects(ekko(...args))
@@ -190,6 +191,10 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   }
 
   const [id] = ids
+  assert.equal((await ekko('--attach', id.toUpperCase())).stdout.trim(), id)
+  assert.equal(terminals.size, 6)
+  assert.equal(state.messages.length, 0)
+  await assert.rejects(ekko('--attach', randomUUID()), /No .*session/i)
   assert.deepEqual(state.agents.map(agent => agent.id).sort(), [...ids].sort())
   const name = id => state.agents.find(agent => agent.id === id).name
   const [sender, first, second] = [id, ids[2], ids[3]].map(name)

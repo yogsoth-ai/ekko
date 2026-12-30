@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { join, resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
-import { pipeFor, workspacePipe, requests } from './pipe.mjs'
+import { pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 
 function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
   const env = {
@@ -136,6 +136,11 @@ export function serve(vscode, scope, observe = () => {}) {
   const server = requests((request, socket) => {
     if (request.list === true) {
       socket.end(JSON.stringify({ reply: list() }))
+    } else if (request.attach !== undefined) {
+      if (!uuid.test(request.attach)) throw Error('Expected a session UUID')
+      const sessionId = request.attach.toLowerCase()
+      if (!list().some(row => row.sessionId === sessionId)) throw Error('No running session matches ' + sessionId)
+      socket.end(JSON.stringify({ reply: sessionId }))
     } else {
       return start(request.provider, request.cwd, socket)
     }
