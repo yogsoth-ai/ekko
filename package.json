@@ -8,13 +8,13 @@
     "ekko": "bin/ekko.mjs"
   },
   "scripts": {
-    "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1"
+    "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1",
+    "check:live": "powershell.exe -NoProfile -NonInteractive -File scripts/check.ps1"
   },
   "files": [
     "bin/ekko.mjs",
     "lib/host.mjs",
-    "scripts/ekko.ps1",
-    "scripts/setup.ps1"
+    "scripts/*.ps1"
   ],
   "engines": {
     "node": ">=22"
