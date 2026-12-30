@@ -1,8 +1,8 @@
 # 频道界面
 
-这里保留 [v2.1.0 的 Webview](https://github.com/yogsoth-ai/ekko/tree/v2.1.0/extension) 和界面测试，供下一轮重构复用。入口是 `view.js`，样式和浏览器脚本在 `media/`。这里没有 VS Code 扩展入口，根目录的 npm 包也不包含此目录。
+VS Code 命令 **Ekko: Open Live Chat** 打开 `live.js` 渲染的只读 Webview。`media/live.js` 接收当前工作区的成员和消息，沿用 `media/chat.css` 的布局与主题，`media/live.css` 调整头像和 @ 样式。这四个文件随 npm 包分发，无需单独安装界面依赖。
 
-现有界面和浏览器测试仍使用旧版频道消息格式。成员名、Gemini 选项、权限提示和内嵌终端属于旧界面。当前后端用原生会话 UUID 管理 Codex、Claude Code 和 Pi，保留各自的权限设置。后续接入时以[原生对话验收记录](../context/2026-12-30-agent-messaging.md)为准。
+`view.js` 和原有测试保留 [v2.1.0 的 Webview](https://github.com/yogsoth-ai/ekko/tree/v2.1.0/extension) 作为设计参考。旧频道、内嵌终端、输入框和快捷键都不会加载到实时频道。验收方法见[项目频道](../context/2026-12-30-live-chat.md)。
 
 在仓库根目录单独运行界面测试。浏览器测试使用本机 Edge，也可以通过 `EKKO_BROWSER` 指定 Chromium 可执行文件。
 

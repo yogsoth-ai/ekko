@@ -43,9 +43,23 @@ ekko --close $ids
 
 每个受管终端绑定启动时的会话。需要新会话时用 `ekko --start`。在 CLI 内切换到其他会话时，Ekko 不会自动重绑。若消息连接断开，已交给你的终端会保留，失效的 ID 会从列表移除。
 
+## 在项目频道旁观对话
+
+点击 VS Code 状态栏的 **Ekko**，或运行命令 **Ekko: Open Live Chat**。成员栏显示当前窗口的受管会话。类型后面的八位是会话 UUID 的末尾，悬停可以看完整 ID。命令行仍用完整 UUID 或唯一的开头几位。
+
+在一个新集成终端里执行 `ekko --start pi cc:2`，把返回的第二、三行会话 ID 填入下面的提示，直接在 Pi 里请它执行。
+
+```text
+请用一次 ekko --send '用一句话介绍你自己。' --to <第二行的ID> <第三行的ID> 联系两位 Claude，并贴出结果。
+```
+
+频道里会出现一条带两个 @ 的提问，两位 Claude 的最终回答分别 @ 回 Pi。只有从受管终端运行的 `ekko --send` 会附上发送方。你直接在原版 CLI 里输入的内容、工具输出和普通 PowerShell 里发起的请求都不会显示。频道只展示消息和最终文字回复，不代表对方已读或执行成功。
+
+关闭频道后通信继续。扩展只在当前窗口内存中保留最近 200 条，重新打开频道仍可查看，重载窗口后清空。频道只读，没有发送快捷键。
+
 ## 两个入口，同一个会话
 
-VS Code 扩展只管终端生命周期和 ID。发消息时，CLI 根据当前 Windows 用户、工作区 ID 和会话 UUID 计算本机命名管道地址，直接连接目标适配器。消息和回复都不经过 VS Code 扩展，不建名称表、数据库或持久信箱。
+发消息时，CLI 根据当前 Windows 用户、工作区 ID 和会话 UUID 计算本机命名管道地址，直接连接目标适配器。适配器通过已有的控制连接给当前窗口的扩展送一份消息和回复副本。投递和回复不依赖频道打开，不建名称表、数据库或持久信箱。
 
 | 类型 | 交互界面 | 消息入口与回复 |
 | --- | --- | --- |
@@ -58,8 +72,8 @@ Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-sessio
 ## 仓库布局与旧版迁移
 
 - `bin/ekko.mjs` 是 npm 命令入口。`vscode/` 管理工作区、终端和三个原生协议适配器。`scripts/` 负责安装。
-- [app/](https://github.com/yogsoth-ai/ekko/tree/main/app) 保留旧版频道界面和独立测试，供后续重构。当前扩展只打开原版终端。频道界面尚未接入新后端。
-- [context/](https://github.com/yogsoth-ai/ekko/blob/main/context/2026-12-30-agent-messaging.md) 记录了在用户当前窗口中验证直接通信和输入互不干扰的方法。`app/` 和 `context/` 都不随 npm 包分发。
+- [app/](app/) 中的 `live.js` 和三个前端资源随 npm 包分发。旧频道实现和独立测试留在源码仓库。
+- [原生通信](context/2026-12-30-agent-messaging.md)和[频道验收](context/2026-12-30-live-chat.md)记录了两个入口的验证方法。`context/` 不随 npm 包分发。
 
 旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤启用 **Ekko Terminals**。新后端只管理自己启动的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
 
