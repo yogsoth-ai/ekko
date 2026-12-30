@@ -205,6 +205,10 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
   const server = requests(async (request, socket) => {
     if (request.list === true) {
       socket.end(JSON.stringify({ reply: list() }))
+    } else if (request.chat === true) {
+      // Invoking the status bar button via UI Automation blurs the terminal's IME input.
+      await vscode.commands.executeCommand('ekko.openLiveChat')
+      socket.end(JSON.stringify({ reply: true }))
     } else if (request.attach !== undefined) {
       if (typeof request.attach !== 'string' || !uuid.test(request.attach)) throw Error('Expected a session UUID')
       const sessionId = request.attach.toLowerCase()

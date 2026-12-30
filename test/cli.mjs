@@ -176,6 +176,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   for (const args of [
     ['--start'], ['--start', 'Atlas'], ['--start', 'claude'], ['--start', 'cc:0'],
     ['--attach'], ['--attach', 'bad1'], ['--attach', randomUUID(), randomUUID()],
+    ['--chat', 'extra'],
     ['--start', 'pi:-1'], ['--start', 'pi:1.5'], ['--send', 'msg', '--to'], ['--close', 'Atlas']
   ]) {
     await assert.rejects(ekko(...args))
@@ -272,7 +273,9 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   const env = { ...process.env, EKKO_WORKSPACE_ID: scope, EKKO_TERMINAL_ID: undefined,
     PI_SESSION_ID: undefined, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: codex }
   const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, timeout: 5000 })
+  const commands = []
   const vscode = {
+    commands: { executeCommand: command => commands.push(command) },
     Uri: { file: path => ({ fsPath: path }) },
     workspace: { getWorkspaceFolder: uri => uri.fsPath === cwd ? {} : undefined },
     window: { onDidCloseTerminal: () => ({ dispose() {} }) }
@@ -303,6 +306,9 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   await assert.rejects(ekko('--send', 'wrong window', '--to', pi), /Not running/)
   delete env.EKKO_WORKSPACE_ID
   assert.ok((await ekko('--list')).stdout.includes(codex))
+  await ekko('--chat')
+  assert.deepEqual(commands, ['ekko.openLiveChat'])
+  assert.equal(state.messages.length, 0)
   await ekko('--send', 'after', '--to', pi, cc)
   env.EKKO_WORKSPACE_ID = scope
   const [p, c, a] = state.agents.map(agent => agent.name)
@@ -325,6 +331,7 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   assert.equal(state.messages.length, 7)
   delete env.EKKO_WORKSPACE_ID
   await assert.rejects(ekko('--list'), /integrated terminal/i)
+  await assert.rejects(ekko('--chat'), /integrated terminal/i)
 })
 
 test('native Claude and Pi can initiate without an inbox, and Pi can gain one without replay', async t => {

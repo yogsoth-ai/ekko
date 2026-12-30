@@ -10,6 +10,7 @@ const native = process.env.PI_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID |
 const usage = [
   'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   'ekko --attach <session-uuid>',
+  'ekko --chat',
   'ekko --list',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
@@ -162,7 +163,7 @@ async function deliver(ids, payload) {
 const [action, ...args] = process.argv.slice(2)
 try {
   // A previously attached agent may predate the extension's terminal environment.
-  if (!scope && uuid.test(native) && ['--list', '--send', '--close'].includes(action)) {
+  if (!scope && uuid.test(native) && ['--list', '--send', '--close', '--chat'].includes(action)) {
     scope = await readReply(connect(ownerPipe(native))).catch(() => undefined)
   }
   if (!action || action === '--help') {
@@ -175,6 +176,8 @@ try {
     const row = await hostRequest({ attach, cwd: process.cwd(), piFile })
     if (row.outbound) console.error('Send only. ' + row.outbound)
     console.log(row.sessionId)
+  } else if (action === '--chat' && !args.length) {
+    await hostRequest({ chat: true })
   } else if (action === '--list' && !args.length) {
     const rows = await list()
     console.log('AGENT\tSESSION UUID                        \tTERMINAL UUID')

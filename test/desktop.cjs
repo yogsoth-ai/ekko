@@ -31,7 +31,9 @@ async function launch() {
     const profile = path.join(temp, name + '-profile')
     const report = path.join(temp, name)
     const extensions = path.join(temp, name + '-extensions')
-    const env = { ...base, EKKO_TEST_REPORT: report, EKKO_TEST_PEER: peer }
+    const focus = !preview && process.argv.includes('--focus')
+    const env = { ...base, EKKO_TEST_REPORT: report, EKKO_TEST_PEER: peer,
+      EKKO_TEST_FOCUS: focus ? path.join(profile, 'DevToolsActivePort') : undefined }
     fs.mkdirSync(extensions)
     fs.mkdirSync(path.join(profile, 'User'), { recursive: true })
     fs.writeFileSync(path.join(profile, 'User/settings.json'), JSON.stringify({
@@ -41,6 +43,7 @@ async function launch() {
     }))
     const editor = spawn(exe, [
       '--user-data-dir', profile, '--extensions-dir', extensions, '--extensionDevelopmentPath=' + folder,
+      ...(focus ? ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0'] : []),
       ...(preview ? [] : ['--extensionTestsPath=' + __filename]), '--disable-updates', '--disable-telemetry', '--disable-gpu',
       '--skip-welcome', '--skip-release-notes', '--new-window', target
     ], { env, windowsHide: !preview, stdio: 'ignore' })
@@ -134,7 +137,7 @@ exports.run = async () => {
         "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.scope', $env:EKKO_WORKSPACE_ID); " +
         "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.entry', (Get-Command ekko).Source)"]
     })
-    other.show(true)
+    other.show(!process.env.EKKO_TEST_FOCUS)
     await until(() => window.activeTerminal === other, 'No initial terminal')
     await until(() => fs.existsSync(file + '.entry'), 'Could not resolve ekko in the integrated terminal')
     assert.equal(fs.realpathSync.native(fs.readFileSync(file + '.entry', 'utf8')), fs.realpathSync.native(cli))
@@ -145,6 +148,18 @@ exports.run = async () => {
     window.onDidChangeActiveTerminal(terminal => changes.push(terminal?.name))
     const chatTabs = () => window.tabGroups.all.flatMap(group => group.tabs)
       .filter(tab => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith('ekko.liveChat'))
+    if (process.env.EKKO_TEST_FOCUS) {
+      await require('./focus.cjs')(process.env.EKKO_TEST_FOCUS, async () => {
+        await ekko('--chat')
+        await until(() => chatTabs().length === 1, 'Live chat did not open')
+        await ekko('--chat')
+        assert.equal(chatTabs().length, 1)
+        assert.deepEqual(changes, [])
+      })
+      log('PASS opening and reopening the channel kept terminal focus, pinyin composition and caret position')
+      log('PASS clean exit')
+      return
+    }
     await vscode.commands.executeCommand('ekko.openLiveChat')
     await until(() => chatTabs().length === 1, 'Live chat did not open')
     await vscode.commands.executeCommand('ekko.openLiveChat')

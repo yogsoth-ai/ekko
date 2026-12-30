@@ -19,6 +19,7 @@ function liveChat() {
     }
   }
   const open = vscode.commands.registerCommand(command, () => {
+    if (panel?.visible) return
     if (panel) return panel.reveal(undefined, true)
     panel = vscode.window.createWebviewPanel('ekko.liveChat', 'Ekko · 项目频道',
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
