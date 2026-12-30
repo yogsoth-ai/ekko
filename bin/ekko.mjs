@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { pipeFor } from '../lib/pipe.mjs'
 
 const usage = [
-  'ekko --start <codex|cc|pi>',
+  'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
 ].join('\n')
@@ -44,6 +44,29 @@ async function start(provider) {
   }
 }
 
+async function startAll(args) {
+  // PowerShell splits "codex: 2" into two arguments. Check all groups before launching.
+  const groups = args.join(' ').replace(/\s*:\s*/g, ':').split(/\s+/).map(spec => {
+    const match = /^(codex|cc|pi)(?::([1-9]\d*))?$/.exec(spec)
+    if (!match) throw Error(usage)
+    const count = Number(match[2] ?? 1)
+    if (!Number.isSafeInteger(count)) throw Error('Invalid count: ' + spec)
+    return { provider: match[1], count }
+  })
+  const ids = []
+  try {
+    for (const { provider, count } of groups) {
+      for (let i = 0; i < count; i++) ids.push(await start(provider))
+    }
+  } catch (err) {
+    // A failed batch must not leave sessions whose IDs the caller never received.
+    await Promise.all(ids.map(id => request(pipeFor(id), { stop: true })
+      .catch(error => console.error('Could not close ' + id + ': ' + error.message))))
+    throw err
+  }
+  console.log(ids.join('\n'))
+}
+
 function request(pipe, payload) {
   // Windows named pipes cannot half-close. Keep the pipe open for the reply.
   const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
@@ -72,8 +95,8 @@ const [action, ...args] = process.argv.slice(2)
 try {
   if (!action || action === '--help') {
     console.log(usage)
-  } else if (action === '--start' && args.length === 1 && ['codex', 'cc', 'pi'].includes(args[0])) {
-    console.log(await start(args[0]))
+  } else if (action === '--start') {
+    await startAll(args)
   } else if (action === '--close') {
     await deliver(args, { stop: true })
   } else if (action === '--send' && args[0]?.trim() && args[1] === '--to') {
