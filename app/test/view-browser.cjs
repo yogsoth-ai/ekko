@@ -112,6 +112,13 @@ test('live channel shows one multicast and separate replies without interpreting
     await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 520, deviceScaleFactor: 1, mobile: false })
     await send([first, reply, { ...first, id: 'm3', body: 'w'.repeat(500) }])
     assert.equal(await run('document.body.scrollWidth <= innerWidth && findElement("#feed").scrollWidth <= innerWidth'), true)
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...first, id: String(i) }))
+    await send(many)
+    const bottom = 'findElement("#feed").scrollHeight - findElement("#feed").clientHeight'
+    assert.equal(await run('findElement("#feed").scrollTop'), await run(bottom))
+    await run('findElement("#feed").scrollTop = 45')
+    await send([...many, reply])
+    assert.equal(await run('findElement("#feed").scrollTop'), 45)
     assert.deepEqual(await run('errors'), [])
   })
 
