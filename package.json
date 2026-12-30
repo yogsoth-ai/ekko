@@ -2,7 +2,7 @@
   "name": "@yogsoth-ai/ekko",
   "version": "0.3.1",
   "description": "Start and message Codex, Claude Code and Pi sessions by native ID on Windows.",
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": "github:yogsoth-ai/ekko",
   "bin": {
     "ekko": "bin/ekko.mjs"
