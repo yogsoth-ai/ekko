@@ -34,14 +34,32 @@ exports.render = (webview, appUri) => {
     </aside>
     <div id="canvas">
       <section id="chat" aria-label="项目频道">
-        <div class="bar"><span class="hash">#</span><strong id="project"></strong><small>只读</small></div>
+        <div class="bar"><span class="hash">#</span><strong id="project"></strong></div>
         <div id="feed" tabindex="0" aria-label="会话消息">
           <div id="log" role="log" aria-live="polite"></div>
-          <div id="empty" hidden>等待 AI 之间的第一条消息</div>
+          <div id="empty" hidden>发消息给所有成员，或用 @ 指定收件人</div>
+        </div>
+        <div class="compose">
+          <div id="picker" role="listbox" aria-label="选择收件人" hidden></div>
+          <div class="box">
+            <div class="editor-wrap">
+              <pre id="draftHighlight" aria-hidden="true"></pre>
+              <textarea id="draft" rows="2" aria-label="聊天输入" aria-autocomplete="list" aria-controls="picker"
+                aria-describedby="hint" placeholder="输入消息，@ 指定成员" spellcheck="false"></textarea>
+            </div>
+            <div class="actions">
+              <button id="at" aria-label="选择收件人" title="选择收件人">@</button>
+              <small id="hint" role="status"></small>
+              <small class="keys">Enter 换行　Ctrl + Enter 发送</small>
+              <button id="go" class="primary" disabled title="Ctrl + Enter 发送" aria-keyshortcuts="Control+Enter">发送</button>
+            </div>
+          </div>
         </div>
       </section>
     </div>
   </main>
+  <script nonce="${nonce}" src="${asset('mentions.js')}"></script>
+  <script nonce="${nonce}" src="${asset('highlight.js')}"></script>
   <script nonce="${nonce}" src="${asset('live.js')}"></script>
 </body>
 </html>`

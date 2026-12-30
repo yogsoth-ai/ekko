@@ -32,7 +32,7 @@ jobs:
           $manifest = Get-Content -LiteralPath "$ext/package.json" -Raw | ConvertFrom-Json
           if (!(Test-Path -LiteralPath (Join-Path $ext $manifest.main) -PathType Leaf)) { throw 'Missing extension entry' }
           $pkg = Join-Path $ext 'cli/node_modules/@yogsoth-ai/ekko'
-          foreach ($file in 'live.js','media/live.js','media/mentions.js','media/chat.css','media/live.css') {
+          foreach ($file in 'live.js','media/live.js','media/mentions.js','media/highlight.js','media/chat.css','media/live.css') {
             if (!(Test-Path -LiteralPath "$pkg/app/$file" -PathType Leaf)) { throw "Missing live chat asset: $file" }
           }
           foreach ($dir in 'app/test','app/node_modules','app/view.js','app/media/native.js','context','.worktree','.vscode','extension') {

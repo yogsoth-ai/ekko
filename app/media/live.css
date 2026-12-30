@@ -4,6 +4,7 @@
 #count { font: 13px var(--mono); }
 .member { display: flex; align-items: center; padding: 6px; white-space: nowrap; }
 .member strong { font-size: 13px; }
+.badge { flex: none; }
 .badge {
   display: inline-grid;
   place-items: center;
@@ -17,6 +18,31 @@
 .metadata::after { content: none; }
 .metadata time { margin-left: 4px; }
 article p { margin-left: 34px; max-width: min(calc(100% - 34px), 760px); }
+.me p { margin-left: 0; }
+.compose { flex: none; margin: 5px clamp(10px, 2vw, 26px) 12px; }
+.box { display: block; padding: 5px 11px 7px; }
+.actions { flex-wrap: nowrap; padding: 3px 0 0; gap: 10px; }
+#hint { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hint.error { color: var(--amber); }
+#at { color: var(--blue); font: bold 17px var(--mono); padding: 3px 6px; }
+#go { font-size: 13px; padding: 5px 15px; }
+#picker { bottom: calc(100% + 4px); }
+#picker button { justify-content: flex-start; gap: 10px; }
+#draft, #draftHighlight { min-height: 40px; max-height: min(160px, 24dvh); scrollbar-width: none; }
+#draft { border: 0; outline: none; }
+.hl-heading, .hl-link, .hl-list { color: var(--blue); }
+.hl-bold, .hl-raw { color: var(--amber); }
+.hl-quote, .hl-italic { color: var(--mint); }
+.hl-comment { font-style: normal; }
+@container conversation (max-width: 450px) {
+  .keys { display: none; }
+}
+@media (max-height: 440px) {
+  .compose { margin-block: 2px 6px; }
+  #draft, #draftHighlight { min-height: 28px; max-height: 15dvh; }
+  .box { padding-block: 1px 4px; }
+  .actions { padding: 0; }
+}
 .mention {
   display: inline-block;
   color: var(--tint);
