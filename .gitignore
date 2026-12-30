@@ -9,8 +9,7 @@
 
 # Agents
 .codex/
-/.claude/settings.local.json
-/.claude/skills/
+/.claude/
 /.gemini/settings.json
 /.gemini/skills/
 AGENTS.md
