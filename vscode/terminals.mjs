@@ -36,6 +36,8 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
     const hook = { type: 'command', command: 'node', args: [join(import.meta.dirname, 'claude.mjs')] }
     const events = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt']
     const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [hook] }]]))
+    // The inbox remains a child of Claude for the session, with its own scoped credentials.
+    hooks.SessionStart[0].hooks = [{ ...hook, async: true, timeout: 604800 }]
     env.EKKO_SETTINGS = JSON.stringify({ hooks }).replaceAll('"', '\\"')
     env.EKKO_SESSION_ID = randomUUID()
     command = 'claude --session-id $env:EKKO_SESSION_ID --settings $env:EKKO_SETTINGS'
