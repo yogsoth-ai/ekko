@@ -5,13 +5,9 @@ node_modules/
 *.vsix
 /.worktree/
 
-# Go
-/bin/
-/ekko
-/ekko.exe
-/ekko-init
-/ekko-init.exe
-*.test
+# Workspace installations and local channel data
+/.vscode/extensions/ekko-terminals/
+/channel/
 
 # Agents
 .codex/
