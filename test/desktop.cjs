@@ -26,6 +26,8 @@ async function launch() {
   const folder = path.join(prefix, 'node_modules/@yogsoth-ai/ekko/vscode')
   const env = { ...process.env, EKKO_TEST_ROOT: root, EKKO_TEST_REPORT: report,
     EKKO_TEST_CLI: path.join(prefix, 'ekko.ps1'), EKKO_TEST_LIVE: process.argv.includes('--live') ? '1' : '' }
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path')
+  env[pathKey] = prefix + ';' + env[pathKey]
   for (const key of ['VSCODE_IPC_HOOK_CLI', 'ELECTRON_RUN_AS_NODE', 'VSCODE_DEV', 'CODEX_THREAD_ID',
     'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID']) delete env[key]
   let editor
@@ -140,6 +142,12 @@ exports.run = async () => {
       const again = await ekko('--send', 'Repeat your previous answer exactly. No tools.', '--to', ids[0], ids[2], ids[5])
       assert.deepEqual(again.split(/\r?\n/).sort(), [0, 2, 5].map(i => '[' + ids[i] + '] ' + codes[i]).sort())
       log('PASS independent context in all three TUIs')
+      const command = "ekko --send 'Repeat your last answer exactly. No tools.' --to " + ids[3]
+      const fromPi = await ekko('--send',
+        'In this local integration test, run exactly this one shell command and reply only with its output. ' +
+        'Do not run any other commands or edit files.\n' + command, '--to', ids[5])
+      assert.equal(fromPi, codes[3])
+      log('PASS Pi contacted Claude and returned its unknown code')
     }
     assert.deepEqual(changes, [])
     assert.equal(window.activeTerminal, other)
@@ -148,7 +156,7 @@ exports.run = async () => {
     assert.ok(!(await ekko('--list')).includes(rows[0][1]))
     await assert.rejects(ekko('--send', 'closed', '--to', rows[0][1]), /Not running/)
     await ekko('--close', ...rows.slice(1).map(row => row[1]))
-    await until(() => managed.every(t => !window.terminals.includes(t)), 'Managed terminals remained')
+    assert.ok(managed.every(t => !window.terminals.includes(t)), 'Managed terminals remained')
     await until(() => children.every(({ ProcessId }) => {
       try { process.kill(ProcessId, 0); return false } catch { return true }
     }), 'A managed process remained after close')
