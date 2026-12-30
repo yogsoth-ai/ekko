@@ -70,8 +70,13 @@ async function launch() {
     if (editor?.pid && editor.exitCode === null) editor.kill()
     for (const dir of [temp, root]) {
       assert.ok(path.dirname(dir) === (dir === temp ? os.tmpdir() : workspace))
-      if (preview && dir === root && fs.readdirSync(dir).length) {
-        console.log('Kept your preview files in ' + dir)
+      if (preview && dir === root) {
+        try {
+          fs.rmdirSync(dir)
+        } catch (err) {
+          if (err.code !== 'ENOTEMPTY') throw err
+          console.log('Kept your preview files in ' + dir)
+        }
         continue
       }
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 300 })
