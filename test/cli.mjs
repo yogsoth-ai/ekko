@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { promisify } from 'node:util'
-import { attach } from '../vscode/bridge.mjs'
+import { attach, sessionServer } from '../vscode/bridge.mjs'
 import { channel } from '../vscode/channel.mjs'
 import { codexReply, follow } from '../vscode/existing.mjs'
 import { serve } from '../vscode/terminals.mjs'
@@ -20,7 +20,7 @@ const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 test('Codex follows only the new matching turn, never previous or private replies', async t => {
   const file = join(tmpdir(), randomUUID() + '.jsonl')
   const id = randomUUID()
-  const prompt = '[Ekko 123] hello'
+  const prompt = '[Ekko user] hello'
   const message = (turn_id, text) => ({ type: 'item_completed', turn_id, thread_id: id,
     item: { type: 'UserMessage', content: [{ type: 'text', text }] } })
   const answer = (turn_id, text) => ({ type: 'task_complete', turn_id, last_agent_message: text })
@@ -97,15 +97,40 @@ test('user posts use the Ekko pipes, reject an outdated audience and report each
   await send({ text, to: [c, b] })
   assert.deepEqual(received.sort(), [[c, text], [b, text]].sort())
   assert.equal(state.messages.length, 3)
-  assert.equal(state.messages[0].author, '你')
+  assert.equal(state.messages[0].author, 'user')
+  assert.equal(state.messages[0].mine, true)
   assert.equal(state.messages[0].body, text)
   assert.deepEqual(state.messages[0].to, [state.agents[2].name, state.agents[1].name])
   assert.ok(state.messages.some(row => row.failed && row.body.includes('busy')))
-  assert.ok(state.messages.some(row => row.body === 'ok' && row.to[0] === '你'))
+  assert.ok(state.messages.some(row => row.body === 'ok' && row.to[0] === 'user'))
   await send({ text: 'all', to: [a, b, c] })
   assert.equal(state.messages.length, 7)
   assert.equal(state.messages[3].broadcast, true)
   assert.deepEqual(received.slice(2).map(([id]) => id).sort(), [a, b, c].sort())
+})
+
+test('channel users have a label without a session ID, frozen for each send and reply', async t => {
+  const scope = randomUUID()
+  const sessionId = randomUUID()
+  const prompts = []
+  const server = sessionServer(sessionId, async prompt => {
+    prompts.push(prompt)
+    return '收到'
+  })
+  await once(server.listen(pipeFor(scope, sessionId)), 'listening')
+  t.after(() => server.close())
+  let state
+  const { observe, send } = channel(next => { state = next }, scope)
+  observe([{ provider: 'pi', sessionId, terminalId: randomUUID() }])
+  const post = { text: '你好！', to: [sessionId] }
+  await send(post)
+  await send(post, '鱼人')
+  await send(post, 'user')
+  assert.deepEqual(prompts, ['[Ekko user] 你好！', '[Ekko user | 鱼人] 你好！', '[Ekko user] 你好！'])
+  assert.deepEqual(state.messages.filter(m => m.mine).map(m => m.author), ['user', '鱼人', 'user'])
+  assert.deepEqual(state.messages.filter(m => m.toUser).map(m => m.to[0]), ['user', '鱼人', 'user'])
+  assert.equal(new Set(state.messages.map(m => m.id)).size, 6)
+  assert.equal(state.agents.length, 1)
 })
 
 test('a slow answer still reaches its sender after the question scrolls out of memory', () => {
@@ -353,7 +378,7 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   env.PI_SESSION_ID = pi
   await ekko('--send', 'return', '--to', codex.slice(0, 12))
   assert.equal(state.messages[3].author, p)
-  assert.equal(state.messages[4].body, 'answer return')
+  assert.equal(state.messages[4].body, 'answer [Ekko] return')
   delete env.PI_SESSION_ID
   env.CLAUDE_CODE_SESSION_ID = cc
   await ekko('--send', 'cc', '--to', codex)

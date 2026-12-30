@@ -1,10 +1,10 @@
 import { connect } from 'node:net'
 import { pipeFor, requests, uuid } from './pipe.mjs'
 
-export function sessionServer(sessionId, ask, observe) {
+export function sessionServer(sessionId, ask, observe, prefix = '') {
   let pending = Promise.resolve()
   const clients = new Set()
-  const messages = requests(async ({ text, id, from, to }, client) => {
+  const messages = requests(async ({ text, user, id, from, to }, client) => {
     if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
     const observed = uuid.test(id) && uuid.test(from) && Array.isArray(to) && to.includes(sessionId)
     if (observed) observe({ id, from, to, text })
@@ -12,7 +12,9 @@ export function sessionServer(sessionId, ask, observe) {
     try {
       const turn = pending.then(() => {
         if (!messages.listening || client.destroyed) throw Error('Session closed')
-        return ask(text)
+        if (user === undefined) return ask(prefix + text)
+        const header = user === 'user' ? '[Ekko user] ' : '[Ekko user | ' + user + '] '
+        return ask(header + text)
       })
       pending = turn.catch(() => {})
       const reply = await turn
@@ -30,10 +32,10 @@ export function sessionServer(sessionId, ask, observe) {
   return messages
 }
 
-export function attach(env, sessionId, ask, onClose) {
+export function attach(env, sessionId, ask, onClose, prefix) {
   const address = pipeFor(env.EKKO_WORKSPACE_ID, sessionId)
   const control = connect(env.EKKO_BRIDGE)
-  const messages = sessionServer(sessionId, ask, event => control.write(JSON.stringify(event) + '\n'))
+  const messages = sessionServer(sessionId, ask, event => control.write(JSON.stringify(event) + '\n'), prefix)
   control.on('error', () => control.destroy())
   control.once('close', () => {
     messages.shutdown()

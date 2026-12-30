@@ -15,7 +15,7 @@ function hook(event) {
   socket.on('error', () => socket.destroy())
   socket.end(JSON.stringify({
     event: event.hook_event_name, promptId: event.prompt_id,
-    prompt: event.prompt?.startsWith('[Ekko] ') ? event.prompt : undefined,
+    prompt: /^\[Ekko(?: user(?: \| [^\]]+)?)?\] /.test(event.prompt) ? event.prompt : undefined,
     reply: event.last_assistant_message, error: event.error
   }) + '\n')
 }
@@ -55,7 +55,7 @@ function listen() {
   function ask(text) {
     return new Promise((resolve, reject) => {
       if (busy) return reject(Error('Claude is busy. Try again after this turn.'))
-      const message = { content: '[Ekko] ' + text }
+      const message = { content: text }
       const timer = setTimeout(() => finish('Claude did not accept the message. Check its inbound controls.'), 30000)
       pending = { text: message.content, resolve, reject, timer }
       const socket = connect(inbox, () => {
@@ -65,7 +65,7 @@ function listen() {
       socket.on('error', err => finish(err.message))
     })
   }
-  events.listen(hooks, () => attach(process.env, id, ask, () => events.close()))
+  events.listen(hooks, () => attach(process.env, id, ask, () => events.close(), '[Ekko] '))
 }
 
 hook(JSON.parse(readFileSync(0, 'utf8')))

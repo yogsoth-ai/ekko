@@ -44,7 +44,7 @@ export function channel(publish, scope) {
     refresh()
   }
 
-  function send({ text, to }) {
+  function send({ text, to }, user = 'user') {
     if (typeof text !== 'string' || !text.trim()) throw Error('请输入消息')
     const route = recipients(text, agents)
     if (!Array.isArray(to) || to.length !== route.to.length || route.to.some((id, i) => id !== to[i])) {
@@ -52,12 +52,12 @@ export function channel(publish, scope) {
     }
     const targets = to.map(id => agents.find(a => a.id === id))
     const id = randomUUID()
-    append({ id, author: '你', to: targets.map(a => a.name), body: text, broadcast: route.broadcast })
+    append({ id, author: user, mine: true, to: targets.map(a => a.name), body: text, broadcast: route.broadcast })
     return Promise.all(targets.map(async agent => {
       const replyId = id + '/' + agent.id
       try {
-        const body = await request(pipeFor(scope, agent.id), { text })
-        append({ id: replyId, author: agent.name, to: ['你'], body })
+        const body = await request(pipeFor(scope, agent.id), { text, user })
+        append({ id: replyId, author: agent.name, to: [user], toUser: true, body })
       } catch (err) {
         const body = err.code === 'ENOENT' ? '会话已离线' : err.message
         append({ id: replyId, author: 'Ekko', to: [agent.name], body, failed: true })

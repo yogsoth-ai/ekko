@@ -20,13 +20,13 @@ function el(tag, text, className = '') {
 
 function badge(name) {
   const provider = name.split(' ')[0]
-  const icon = el('span', { Codex: '›_', Claude: '✳', Pi: 'π', 你: '', Ekko: '!' }[provider], 'badge')
+  const icon = el('span', { Codex: '›_', Claude: '✳', Pi: 'π', user: '', Ekko: '!' }[provider], 'badge')
   icon.setAttribute('aria-hidden', 'true')
   return icon
 }
 
 function tint(name) {
-  if (name === '你') return 'tint-3'
+  if (name === 'user') return 'tint-3'
   if (name === 'Ekko') return 'tint-4'
   return name.startsWith('Codex') ? 'tint-0' : name.startsWith('Claude') ? 'tint-1' : 'tint-2'
 }
@@ -43,14 +43,13 @@ function member({ id, name, outbound }) {
   return row
 }
 
-function message({ id, stamp, author, to, body, broadcast, failed }) {
-  const mine = author === '你'
-  const item = el('article', '', tint(author) + (mine ? ' me' : ''))
+function message({ id, stamp, author, to, body, broadcast, failed, mine, toUser }) {
+  const item = el('article', '', mine ? 'tint-3 me' : tint(author))
   item.dataset.id = id
   const meta = el('div', '', 'metadata')
   const time = el('time', clock.format(stamp))
   time.dateTime = new Date(stamp).toISOString()
-  meta.append(badge(author), el('b', author), time)
+  meta.append(badge(mine ? 'user' : author), el('b', author), time)
   const text = el('p', '')
   if (mine) {
     const audience = el('small', (broadcast ? '广播' : '定向') + ' · ' + to.length)
@@ -58,7 +57,7 @@ function message({ id, stamp, author, to, body, broadcast, failed }) {
     meta.append(audience)
   } else {
     if (failed) meta.append(el('small', '发送失败'))
-    for (const name of to) text.append(el('mark', '@' + name, 'mention ' + tint(name)), ' ')
+    for (const name of to) text.append(el('mark', '@' + name, 'mention ' + tint(toUser ? 'user' : name)), ' ')
   }
   text.append(renderHighlighted(body, document))
   item.append(meta, text)

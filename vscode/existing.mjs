@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { randomUUID } from 'node:crypto'
 import { pipeFor } from './pipe.mjs'
 
 async function files(dir) {
@@ -145,8 +144,7 @@ export async function findSession(id, scope, piFile) {
     const cwd = meta.payload.cwd
     return {
       provider: 'codex', cwd, active,
-      ask(text, signal) {
-        const prompt = '[Ekko ' + randomUUID().slice(0, 8) + '] ' + text
+      ask(prompt, signal) {
         const queue = () => promisify(execFile)(
           join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
           ['-NoProfile', '-NonInteractive', '-Command',

@@ -72,7 +72,7 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       return native.ask(text, cancel.signal)
     }, event => {
       if (entry.row) observe(list(), entry.row, event)
-    })
+    }, native.provider === 'codex' ? '[Ekko] ' : '')
     const stop = requests(({ stop }, client) => {
       if (stop !== true) throw Error('Expected close')
       close()
