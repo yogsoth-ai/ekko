@@ -32,7 +32,7 @@ export function channel(publish) {
       messages.set(id, { id, stamp: Date.now(), author, to, body })
       if (messages.size > 200) messages.delete(messages.keys().next().value)
     }
-    const agents = rows.map(row => ({ id: row.sessionId, name: name(row) }))
+    const agents = rows.map(row => ({ id: row.sessionId, name: name(row), outbound: row.outbound }))
     publish({ agents, messages: [...messages.values()] })
   }
 }

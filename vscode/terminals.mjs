@@ -49,15 +49,22 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
   const inside = cwd => typeof cwd === 'string' && isAbsolute(cwd) && vscode.workspace.getWorkspaceFolder(vscode.Uri.file(resolve(cwd)))
   let stopped = false
 
-  async function attach(sessionId, cwd) {
+  async function attach(sessionId, cwd, piFile) {
     if (!inside(cwd)) throw Error('Attach from a folder in this VS Code workspace')
-    if (list().some(row => row.sessionId === sessionId)) return
-    const native = await discover(sessionId)
+    const current = list().find(row => row.sessionId === sessionId)
+    if (current && !current.outbound) return current
+    const native = await discover(sessionId, scope, piFile)
     if (!inside(native.cwd)) throw Error('Session is outside this VS Code workspace')
     if (stopped) throw Error('Workspace closed')
+    if (current) {
+      if (native.outbound) return current
+      terminals.get(sessionId)?.close()
+    }
     const cancel = new AbortController()
     const entry = { close }
-    const messages = sessionServer(sessionId, async text => {
+    const messages = native.outbound ? requests((_, client) => {
+      client.end(JSON.stringify({ error: native.outbound }))
+    }) : sessionServer(sessionId, async text => {
       if (!await native.active()) {
         close()
         throw Error('Session closed')
@@ -78,7 +85,8 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       clearInterval(timer)
       claim?.close()
       stop.close()
-      messages.shutdown()
+      if (native.outbound) messages.close()
+      else messages.shutdown()
       terminals.delete(sessionId)
       if (entry.row) observe(list())
       entry.row = undefined
@@ -90,11 +98,12 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       await once(claim, 'listening', { signal: cancel.signal })
       await once(stop.listen(pipeFor(scope, sessionId, 'close')), 'listening', { signal: cancel.signal })
       await once(messages.listen(pipeFor(scope, sessionId)), 'listening', { signal: cancel.signal })
-      entry.row = { sessionId, provider: native.provider, terminalId: randomUUID(), attached: true }
+      entry.row = { sessionId, provider: native.provider, terminalId: randomUUID(), attached: true, outbound: native.outbound }
       observe(list())
-      timer = setInterval(async () => {
+      if (native.active) timer = setInterval(async () => {
         if (!await native.active().catch(() => false)) close()
       }, 2500)
+      return entry.row
     } catch (err) {
       close()
       if (err.code === 'EADDRINUSE') throw Error('Session ID already in use in another window')
@@ -199,8 +208,8 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
     } else if (request.attach !== undefined) {
       if (typeof request.attach !== 'string' || !uuid.test(request.attach)) throw Error('Expected a session UUID')
       const sessionId = request.attach.toLowerCase()
-      await attach(sessionId, request.cwd)
-      socket.end(JSON.stringify({ reply: sessionId }))
+      const reply = await attach(sessionId, request.cwd, request.piFile)
+      socket.end(JSON.stringify({ reply }))
     } else {
       return start(request.provider, request.cwd, socket)
     }

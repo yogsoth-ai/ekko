@@ -24,12 +24,13 @@ function tint(name) {
   return name.startsWith('Codex') ? 'tint-0' : name.startsWith('Claude') ? 'tint-1' : 'tint-2'
 }
 
-function member({ id, name }) {
+function member({ id, name, outbound }) {
   const row = el('div', '', 'row ' + tint(name))
-  row.title = id
+  row.title = outbound ? id + '\n' + outbound : id
   const label = el('div', '', 'member')
   label.append(badge(name), el('strong', name))
   row.append(label)
+  if (outbound) row.append(el('small', '仅发起'))
   return row
 }
 

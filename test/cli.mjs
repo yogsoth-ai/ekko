@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFileSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
@@ -13,7 +13,7 @@ import { attach } from '../vscode/bridge.mjs'
 import { channel } from '../vscode/channel.mjs'
 import { codexReply, follow } from '../vscode/existing.mjs'
 import { serve } from '../vscode/terminals.mjs'
-import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
+import { pipeFor, requests, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 
@@ -315,4 +315,59 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   delete env.CLAUDE_CODE_SESSION_ID
   await ekko('--send', 'private', '--to', pi)
   assert.equal(state.messages.length, 7)
+})
+
+test('native Claude and Pi can initiate without an inbox, and Pi can gain one without replay', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ekko self '))
+  const scope = randomUUID()
+  const pi = randomUUID(), cc = randomUUID()
+  const original = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cwd
+  mkdirSync(join(cwd, 'sessions'))
+  const session = join(cwd, 'sessions', process.pid + '.json')
+  writeFileSync(session, JSON.stringify({ sessionId: cc, cwd, pid: process.pid, startedAt: Date.now() }))
+  const piFile = join(cwd, pi + '.jsonl')
+  const env = { ...process.env, EKKO_WORKSPACE_ID: scope, EKKO_TERMINAL_ID: undefined,
+    PI_SESSION_ID: pi, PI_SESSION_FILE: piFile, CLAUDE_CODE_SESSION_ID: undefined }
+  const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, env, windowsHide: true, timeout: 5000 })
+  let state, inbox
+  const host = serve({
+    Uri: { file: path => ({ fsPath: path }) },
+    workspace: { getWorkspaceFolder: uri => uri.fsPath === cwd ? {} : undefined },
+    window: { onDidCloseTerminal: () => ({ dispose() {} }) }
+  }, scope, channel(snapshot => { state = snapshot }))
+  t.after(() => {
+    host.dispose()
+    inbox?.close()
+    if (original === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = original
+    unlinkSync(piFile)
+    unlinkSync(session)
+    rmdirSync(join(cwd, 'sessions'))
+    rmdirSync(cwd)
+  })
+  writeFileSync(piFile, JSON.stringify({ type: 'session', id: cc, cwd }))
+  await assert.rejects(ekko('--attach', pi), /Invalid Pi session/)
+  writeFileSync(piFile, JSON.stringify({ type: 'session', id: pi, cwd }) + '\nprivate history\n')
+  assert.match((await ekko('--attach', pi)).stderr, /Send only/)
+  assert.match((await ekko('--attach', cc)).stderr, /Send only/)
+  assert.equal(state.agents.filter(agent => agent.outbound).length, 2)
+  await assert.rejects(ekko('--send', 'hello', '--to', cc), /Claude needs/)
+  await assert.rejects(ekko('--send', 'hello', '--to', pi), /Pi needs/)
+  assert.deepEqual(state.messages, [])
+  inbox = requests(({ info, text }, client) => client.end(JSON.stringify({ reply: info ? cwd : text + '!' })))
+  await once(inbox.listen(pipeFor(scope, pi, 'pi')), 'listening')
+  delete env.PI_SESSION_ID
+  env.CLAUDE_CODE_SESSION_ID = cc
+  assert.equal((await ekko('--attach', pi)).stderr, '')
+  assert.equal(state.agents.length, 2)
+  assert.deepEqual(state.messages, [])
+  assert.equal((await ekko('--send', 'new', '--to', pi)).stdout.trim(), 'new!')
+  assert.deepEqual(state.messages.map(m => m.body), ['new', 'new!'])
+  assert.ok(state.messages[0].author.startsWith('Claude'))
+  assert.ok(state.messages[1].author.startsWith('Pi'))
+  inbox.close()
+  writeFileSync(session, JSON.stringify({ sessionId: randomUUID(), pid: process.pid, cwd }))
+  for (let i = 0; state.agents.length && i < 40; i++) await new Promise(resolve => setTimeout(resolve, 100))
+  assert.deepEqual(state.agents, [])
 })

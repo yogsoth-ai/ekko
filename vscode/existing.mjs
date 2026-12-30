@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { open, readdir } from 'node:fs/promises'
+import { open, readdir, readFile } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import { pipeFor } from './pipe.mjs'
 
 async function files(dir) {
   try {
@@ -88,7 +90,49 @@ export function codexReply(id, prompt) {
   }
 }
 
-export async function findSession(id) {
+async function claudeSession(id) {
+  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  for (const filename of await files(dir)) {
+    if (!/^\d+\.json$/.test(filename)) continue
+    const read = async () => {
+      const session = JSON.parse(await readFile(join(dir, filename), 'utf8'))
+      if (session.sessionId !== id || session.pid + '.json' !== filename) return
+      process.kill(session.pid, 0)
+      return session
+    }
+    const session = await read().catch(() => undefined)
+    if (session) return {
+      provider: 'cc', cwd: session.cwd,
+      active: async () => {
+        const live = await read()
+        return !!live && live.startedAt === session.startedAt
+      },
+      outbound: 'Claude needs its own session hook for incoming messages. Use ekko --start cc for two-way chat.'
+    }
+  }
+}
+
+function piRequest(address, payload, signal) {
+  return new Promise((resolve, reject) => {
+    const socket = connect(address, () => socket.write(JSON.stringify(payload) + '\n'))
+    const abort = () => socket.destroy(Error('Pi connection closed'))
+    signal.addEventListener('abort', abort, { once: true })
+    socket.on('close', () => signal.removeEventListener('abort', abort))
+    socket.on('error', reject)
+    let result = ''
+    socket.setEncoding('utf8')
+    socket.on('data', chunk => { result += chunk })
+    socket.on('end', () => {
+      try {
+        const { reply, error } = JSON.parse(result)
+        if (error) reject(Error(error))
+        else resolve(reply)
+      } catch (error) { reject(error) }
+    })
+  })
+}
+
+export async function findSession(id, scope, piFile) {
   const home = process.env.CODEX_HOME || join(homedir(), '.codex')
   const active = () => locked(join(home, 'thread-writer-locks', id + '.lock'))
   if (await active()) {
@@ -112,5 +156,20 @@ export async function findSession(id) {
       }
     }
   }
-  throw Error('No running session matches ' + id)
+  const cc = await claudeSession(id)
+  if (cc) return cc
+  const address = pipeFor(scope, id, 'pi')
+  const probe = () => piRequest(address, { info: true }, AbortSignal.timeout(1500))
+  const cwd = await probe().catch(() => undefined)
+  if (cwd) return {
+    provider: 'pi', cwd, active: async () => await probe() === cwd,
+    ask: (text, signal) => piRequest(address, { text }, signal)
+  }
+  if (typeof piFile === 'string' && piFile.endsWith('.jsonl')) {
+    const meta = await header(piFile)
+    if (meta?.type !== 'session' || meta.id !== id) throw Error('Invalid Pi session metadata')
+    return { provider: 'pi', cwd: meta.cwd,
+      outbound: 'Pi needs its Ekko extension for incoming messages. Load it and run --attach again.' }
+  }
+  throw Error('No running session matches ' + id + '. For a plain Pi, run ekko --attach inside that Pi session.')
 }

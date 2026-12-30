@@ -106,6 +106,13 @@ test('live channel shows one multicast and separate replies without interpreting
     assert.deepEqual(mentions, [['@' + claude, '@' + pi], ['@' + codex]])
     const roster = await run('findElement("#roster").textContent')
     for (const agent of agents) assert.ok(roster.includes(agent.name))
+    agents[1].outbound = 'Needs a native inbox'
+    await send([first, reply])
+    assert.equal(await run('findElement("#roster .row:nth-child(2) small").textContent'), '仅发起')
+    assert.equal(await run('findElement("#roster .row:nth-child(2)").title'), 'a1\nNeeds a native inbox')
+    delete agents[1].outbound
+    await send([first, reply])
+    assert.equal(await run('findElement("#roster small")'), null)
     const rows = await run('[...document.querySelectorAll("#log article")].map(el => el.textContent)')
     for (const [i, m] of [first, reply].entries()) assert.ok(rows[i].includes(m.author) && rows[i].includes(m.body))
     assert.equal(await run('!!findElement("#log img, #log script, textarea, button")'), false)
