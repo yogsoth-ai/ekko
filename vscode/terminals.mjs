@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { join, resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
-import { pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
+import { claimSession, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 import { sessionServer } from './bridge.mjs'
 import { findSession } from './existing.mjs'
 
@@ -71,11 +71,12 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       close()
       client.end(JSON.stringify({ reply: 'Detached ' + sessionId }))
     })
-    let timer
+    let timer, claim
     function close() {
       if (cancel.signal.aborted) return
       cancel.abort()
       clearInterval(timer)
+      claim?.close()
       stop.close()
       messages.shutdown()
       terminals.delete(sessionId)
@@ -85,6 +86,8 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
     if (terminals.has(sessionId)) throw Error('Session is already attaching')
     terminals.set(sessionId, entry)
     try {
+      claim = claimSession(sessionId)
+      await once(claim, 'listening', { signal: cancel.signal })
       await once(stop.listen(pipeFor(scope, sessionId, 'close')), 'listening', { signal: cancel.signal })
       await once(messages.listen(pipeFor(scope, sessionId)), 'listening', { signal: cancel.signal })
       entry.row = { sessionId, provider: native.provider, terminalId: randomUUID(), attached: true }
@@ -94,6 +97,7 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       }, 2500)
     } catch (err) {
       close()
+      if (err.code === 'EADDRINUSE') throw Error('Session ID already in use in another window')
       throw err
     }
   }
@@ -107,7 +111,7 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
     const bridge = '\\\\.\\pipe\\ekko-bridge-' + randomUUID()
     const listener = createServer()
     const entry = { close }
-    let terminal, peer, server
+    let terminal, peer, server, claim
     let disposed = false, claimed = false
     const cancel = new AbortController()
     const exited = new Promise(resolve => {
@@ -124,6 +128,7 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       clearTimeout(timeout)
       listener.close()
       server?.close()
+      claim?.close()
       peer?.destroy()
       if (entry.row && !receipt.writableEnded) receipt.destroy()
       if (entry.row) {
@@ -156,6 +161,8 @@ export function serve(vscode, scope, observe = () => {}, discover = findSession)
       const { sessionId, error } = JSON.parse(hello)
       if (error) throw Error(error)
       const address = pipeFor(scope, sessionId, 'close')
+      claim = claimSession(sessionId)
+      await once(claim, 'listening', { signal: cancel.signal })
       server = requests(async ({ stop }, client) => {
         if (stop !== true) throw Error('Expected close')
         close()

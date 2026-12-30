@@ -288,6 +288,11 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   await ekko('--attach', codex)
   await ekko('--attach', cc)
   await ekko('--attach', codex)
+  const secondScope = randomUUID()
+  const second = serve(vscode, secondScope, undefined, native)
+  t.after(() => second.dispose())
+  await assert.rejects(promisify(execFile)(process.execPath, [entry, '--attach', codex],
+    { cwd, env: { ...env, EKKO_WORKSPACE_ID: secondScope }, windowsHide: true, timeout: 5000 }), /another window/)
   assert.equal(state.agents.length, 3)
   assert.equal(state.messages.length, 0)
   assert.match((await ekko('--list')).stdout, new RegExp(codex + '\\s+\\(attached\\)'))
