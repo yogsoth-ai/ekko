@@ -136,6 +136,7 @@ function send() {
 }
 
 $('go').onclick = send
+$('rename').onclick = () => vscode.postMessage({ type: 'rename' })
 $('at').onclick = () => insert()
 draft.oninput = updateDraft
 draft.onscroll = syncScroll
@@ -171,6 +172,7 @@ window.addEventListener('message', ({ data }) => {
   updateAudience()
   if (!picker.hidden) complete()
   $('project').textContent = project
+  $('username').textContent = data.username || 'user'
   $('status').textContent = '实时同步'
   $('count').textContent = agents.length
   $('roster').replaceChildren(...agents.map(member))

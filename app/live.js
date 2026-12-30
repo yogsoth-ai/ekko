@@ -34,7 +34,15 @@ exports.render = (webview, appUri) => {
     </aside>
     <div id="canvas">
       <section id="chat" aria-label="项目频道">
-        <div class="bar"><span class="hash">#</span><strong id="project"></strong></div>
+        <div class="bar">
+          <span class="hash">#</span><strong id="project"></strong>
+          <button id="rename" title="修改当前工作区的用户名" aria-label="修改用户名">
+            <span id="username">user</span>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <path d="m4 15 12-12 5 5-12 12-6 1zM13 6l5 5"/>
+            </svg>
+          </button>
+        </div>
         <div id="feed" tabindex="0" aria-label="会话消息">
           <div id="log" role="log" aria-live="polite"></div>
           <div id="empty" hidden>发消息给所有成员，或用 @ 指定收件人</div>

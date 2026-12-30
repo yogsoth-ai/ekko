@@ -1,6 +1,10 @@
 #status { margin-left: auto; display: flex; align-items: center; gap: 7px; }
 #status::before { content: ""; width: 7px; height: 7px; background: var(--mint); border-radius: 50%; }
 .label { padding-block: 16px; align-items: center; }
+#rename { margin-left: auto; max-width: 50%; color: var(--mint); font: 13px var(--mono); }
+#rename svg { flex: none; }
+#username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me .metadata b, .mention { overflow-wrap: anywhere; }
 #count { font: 13px var(--mono); }
 .member { display: flex; align-items: center; padding: 6px; white-space: nowrap; }
 .member strong { font-size: 13px; }

@@ -3,7 +3,7 @@ const { existsSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const vscode = require('vscode')
 
-function liveChat(channel, scope) {
+function liveChat(channel, scope, workspaceState) {
   const app = vscode.Uri.file(join(__dirname, '../app'))
   const command = 'ekko.openLiveChat'
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left)
@@ -13,9 +13,10 @@ function liveChat(channel, scope) {
   status.show()
   vscode.commands.executeCommand('setContext', 'ekko.active', true)
   let panel, state = { agents: [], messages: [] }
+  const username = () => workspaceState.get('username', 'user')
   function refresh() {
     if (panel?.visible) {
-      panel.webview.postMessage({ type: 'state', project: vscode.workspace.name, ...state })
+      panel.webview.postMessage({ type: 'state', project: vscode.workspace.name, username: username(), ...state })
     }
   }
   const { observe, send } = channel(next => {
@@ -30,11 +31,22 @@ function liveChat(channel, scope) {
       { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(app, 'media')] })
     panel.onDidDispose(() => { panel = undefined })
     panel.onDidChangeViewState(refresh)
-    panel.webview.onDidReceiveMessage(message => {
+    panel.webview.onDidReceiveMessage(async message => {
       if (message?.type === 'ready') refresh()
+      if (message?.type === 'rename') {
+        const value = await vscode.window.showInputBox({
+          title: '修改当前工作区的用户名', value: username(),
+          prompt: '留空恢复为 user，按 Esc 取消',
+          validateInput: name => /[\[\]|\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ? '用户名不能包含方括号、竖线或控制字符' : undefined
+        })
+        if (value === undefined) return
+        await workspaceState.update('username', value.trim() || undefined)
+        refresh()
+        return
+      }
       if (message?.type !== 'send') return
       try {
-        send(message).catch(err => console.error('Ekko reply:', err))
+        send(message, username()).catch(err => console.error('Ekko reply:', err))
         panel.webview.postMessage({ type: 'accepted' })
       } catch (err) {
         panel.webview.postMessage({ type: 'rejected', error: err.message })
@@ -69,7 +81,7 @@ exports.activate = async context => {
   const { channel } = await import('./channel.mjs')
   // One live workspace can contain multiple folders, even folders shared with other windows.
   const scope = randomUUID()
-  const chat = liveChat(channel, scope)
+  const chat = liveChat(channel, scope, context.workspaceState)
   const host = serve(vscode, scope, chat.observe)
   context.subscriptions.push(chat, host)
   const log = vscode.window.createOutputChannel('Ekko Terminals', { log: true })

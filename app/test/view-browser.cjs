@@ -129,6 +129,31 @@ test('live channel shows one multicast and separate replies without interpreting
     assert.deepEqual(await run('errors'), [])
   })
 
+test('the user label is editable, preserves drafts and never becomes an agent identity',
+  { skip: !existsSync(browser), timeout: 30000 }, async t => {
+    const { run, host, call } = await page(t, require('../live').render)
+    const agent = { id: 'a1', name: 'Claude · 2222bbbb' }
+    const state = (username, messages = []) => host({ type: 'state', project: 'ekko', username, agents: [agent], messages })
+    await state()
+    assert.equal(await run('findElement("#username").textContent'), 'user')
+    await run('findElement("#draft").focus()')
+    await call('Input.insertText', { text: '这是一条草稿' })
+    await run('findElement("#rename").click()')
+    assert.deepEqual(await run('sent.at(-1)'), { type: 'rename' })
+    const user = { id: 'm1', stamp: Date.now(), author: 'Claude', mine: true, to: [agent.name], body: '你好' }
+    const reply = { id: 'm2', stamp: Date.now(), author: agent.name, toUser: true, to: ['Claude'], body: '收到' }
+    await state('Claude', [user, reply])
+    assert.equal(await run('findElement("#username").textContent'), 'Claude')
+    assert.equal(await run('findElement(".me b").textContent'), 'Claude')
+    assert.equal(await run('findElement(".me .badge").textContent'), '')
+    assert.equal(await run('findElement(".mention.tint-3").textContent'), '@Claude')
+    await state('user', [user, reply])
+    assert.equal(await run('findElement(".me b").textContent'), 'Claude')
+    assert.equal(await run('findElement("#draft").value'), '这是一条草稿')
+    assert.equal(await run('findElement("#hint").textContent'), '广播 · 1 人')
+    assert.deepEqual(await run('errors'), [])
+  })
+
 test('live composer previews Markdown, protects IME, and sends only the displayed audience',
   { skip: !existsSync(browser), timeout: 30000 }, async t => {
     const { run, host, call } = await page(t, require('../live').render)
