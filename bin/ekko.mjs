@@ -43,6 +43,8 @@ async function start(provider) {
     ], { windowsHide: true, env })
     const [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(40000) })
     const id = await readReply(socket)
+    socket.on('error', () => socket.destroy())
+    socket.resume()
     return { id, socket }
   } finally {
     server.close()
@@ -68,6 +70,9 @@ async function startAll(args) {
     }
     const failure = results.find(result => result.status === 'rejected')
     if (failure) throw failure.reason
+    if (sessions.some(({ socket }) => socket.destroyed || socket.readableEnded)) {
+      throw Error('An agent exited during startup')
+    }
   }
   try {
     for (const { provider, count } of groups) {
