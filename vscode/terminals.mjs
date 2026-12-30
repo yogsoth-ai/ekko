@@ -42,7 +42,7 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
 
 export function serve(vscode, root) {
   const terminals = new Map()
-  const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.close(false))
+  const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.exited())
 
   async function start(provider, cwd, receipt) {
     if (!['codex', 'cc', 'pi'].includes(provider)) throw Error('Unknown agent')
@@ -55,16 +55,23 @@ export function serve(vscode, root) {
     let terminal, peer, server
     let disposed = false
     const cancel = new AbortController()
+    const exited = new Promise(resolve => {
+      entry.exited = () => {
+        terminals.delete(terminal)
+        close(false)
+        resolve()
+      }
+    })
     function close(dispose = true) {
       if (disposed) return
       disposed = true
       cancel.abort()
       clearTimeout(timeout)
-      terminals.delete(terminal)
       listener.close()
       server?.close()
       peer?.destroy()
       if (entry.row && !receipt.writableEnded) receipt.destroy()
+      entry.row = undefined
       if (dispose) terminal?.dispose()
     }
     const timeout = setTimeout(() => close(), 60000)
@@ -85,9 +92,10 @@ export function serve(vscode, root) {
       const { sessionId, error } = JSON.parse(hello)
       if (error) throw Error(error)
       const address = pipeFor(sessionId, 'close')
-      server = requests(({ stop }, client) => {
+      server = requests(async ({ stop }, client) => {
         if (stop !== true) throw Error('Expected close')
         close()
+        await exited
         client.end(JSON.stringify({ reply: 'Closed ' + sessionId }))
       })
       await once(server.listen(address), 'listening', { signal: cancel.signal })

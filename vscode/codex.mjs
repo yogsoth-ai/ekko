@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -18,14 +18,10 @@ function stop() {
   stopped = true
   bridge?.destroy()
   ws?.close()
-  // Each npm launcher owns a native child. Only stop the two trees started here.
-  for (const child of [tui, server]) {
-    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) continue
-    try {
-      execFileSync(join(process.env.SystemRoot, 'System32/taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'],
-        { windowsHide: true, stdio: 'ignore' })
-    } catch { /* The child may have exited first. */ }
-  }
+  tui?.kill()
+  server.kill()
+  server.stdout.destroy()
+  server.stderr.destroy()
 }
 
 async function run() {
