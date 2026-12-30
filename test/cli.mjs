@@ -6,6 +6,7 @@ import { mkdtempSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { promisify } from 'node:util'
 import { attach } from '../vscode/bridge.mjs'
@@ -14,7 +15,7 @@ import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 
-test('full IDs need the correct workspace even when connecting directly to an adapter', async t => {
+test('full IDs require the right workspace and only managed sends reach the observer', { timeout: 10000 }, async t => {
   const id = randomUUID()
   const scope = randomUUID()
   const address = '\\\\.\\pipe\\ekko-test-' + randomUUID()
@@ -33,12 +34,23 @@ test('full IDs need the correct workspace even when connecting directly to an ad
     control.close()
   })
   const send = workspace => promisify(execFile)(process.execPath, [entry, '--send', 'hello', '--to', id],
-    { cwd: tmpdir(), env: { ...process.env, EKKO_WORKSPACE_ID: workspace }, windowsHide: true, timeout: 4000 })
+    { cwd: tmpdir(), env: { ...process.env, EKKO_WORKSPACE_ID: workspace, EKKO_TERMINAL_ID: undefined }, windowsHide: true, timeout: 4000 })
   await assert.rejects(send(undefined), /integrated terminal/i)
   await assert.rejects(send(randomUUID()), /Not running/)
   const result = await send(scope)
   assert.equal(result.stdout.trim(), 'reply hello')
   assert.equal(received, '')
+
+  const from = randomUUID()
+  const lines = createInterface({ input: peer })[Symbol.asyncIterator]()
+  const body = '中文\n第二行'
+  const answer = await promisify(execFile)(process.execPath, [entry, '--send', body, '--to', id, id],
+    { env: { ...process.env, EKKO_WORKSPACE_ID: scope, EKKO_TERMINAL_ID: from }, windowsHide: true })
+  assert.equal(answer.stdout.trim(), 'reply ' + body)
+  const sent = JSON.parse((await lines.next()).value)
+  assert.ok(sent.id)
+  assert.deepEqual(sent, { id: sent.id, from, to: [id], text: body })
+  assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, reply: 'reply ' + body })
 })
 
 test('list only this workspace and resolve unique session prefixes before delivery', async t => {

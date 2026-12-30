@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -131,6 +132,11 @@ async function deliver(ids, payload) {
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
   const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
+  const from = process.env.EKKO_TERMINAL_ID
+  if (!payload.stop && uuid.test(from)) {
+    // Every recipient sees the same send ID, even when replies arrive out of order.
+    payload = { ...payload, id: randomUUID(), from, to: unique }
+  }
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '
     try {
