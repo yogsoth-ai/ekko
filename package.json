@@ -1,6 +1,6 @@
 {
   "name": "@yogsoth-ai/ekko",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Start, attach and message Codex, Claude Code and Pi sessions by native ID on Windows.",
   "license": "SEE LICENSE IN LICENSE",
   "repository": "github:yogsoth-ai/ekko",
