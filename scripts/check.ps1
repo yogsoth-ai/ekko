@@ -17,12 +17,12 @@ try {
         $expected += "[$id] $word"
     }
 
-    $answers = & $entry --send 'Repeat your last answer exactly. No other text.' --to @ids
+    $answers = & $entry --send 'Repeat your last answer exactly. No other text.' --to $ids
     if ($LASTEXITCODE -or (Compare-Object $expected $answers -CaseSensitive)) {
         throw 'The replies did not match the three original codes.'
     }
     Write-Output 'PASS independent Codex, Claude and Pi conversations'
 } finally {
-    & $entry --close @ids
+    & $entry --close $ids
     if ($LASTEXITCODE) { throw 'Could not close all test sessions' }
 }

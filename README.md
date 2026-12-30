@@ -18,8 +18,8 @@ ekko --close $id
 $ids = @(ekko --start codex:2 cc pi:3)
 $ids
 ekko --send '只回复 OK' --to $ids[0]
-ekko --send '你擅长什么？' --to @ids
-ekko --close @ids
+ekko --send '你擅长什么？' --to $ids
+ekko --close $ids
 ```
 
 - 类型只接受 `codex`、`cc`、`pi`。数量是正整数，省略时为 1，`cc:2` 和 `cc: 2` 都可以。中途启动失败会关闭本批新开的会话。

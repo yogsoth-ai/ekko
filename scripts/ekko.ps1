@@ -1,8 +1,10 @@
 # PowerShell 5.1 strips embedded quotes and decodes native output with the console code page.
 $basedir = $PSScriptRoot
 function Invoke-EkkoCli($cli, $values) {
-    $quoted = foreach ($value in @($cli) + $values) {
-        '"' + (($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    $quoted = foreach ($argument in @($cli) + $values) {
+        foreach ($value in $argument) {
+            '"' + (($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+        }
     }
     $start = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source, ($quoted -join ' '))
     $start.UseShellExecute = $false
