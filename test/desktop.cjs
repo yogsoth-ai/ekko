@@ -143,6 +143,14 @@ exports.run = async () => {
     log('PASS integrated PowerShell resolves the isolated npm package')
     const changes = []
     window.onDidChangeActiveTerminal(terminal => changes.push(terminal?.name))
+    const chatTabs = () => window.tabGroups.all.flatMap(group => group.tabs)
+      .filter(tab => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith('ekko.liveChat'))
+    await vscode.commands.executeCommand('ekko.openLiveChat')
+    await until(() => chatTabs().length === 1, 'Live chat did not open')
+    await vscode.commands.executeCommand('ekko.openLiveChat')
+    assert.equal(chatTabs().length, 1)
+    assert.equal(window.activeTerminal, other)
+    log('PASS live chat opens once without switching terminals')
     const peer = process.env.EKKO_TEST_PEER
     if (peer) {
       const second = vscode.workspace.workspaceFolders[1].uri.fsPath

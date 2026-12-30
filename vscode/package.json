@@ -2,7 +2,7 @@
   "name": "ekko-terminals",
   "displayName": "Ekko Terminals",
   "publisher": "yogsoth-ai",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -10,6 +10,16 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "contributes": {
+    "commands": [
+      { "command": "ekko.openLiveChat", "category": "Ekko", "title": "Open Live Chat" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "ekko.openLiveChat", "when": "ekko.active" }
+      ]
+    }
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false

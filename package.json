@@ -1,6 +1,6 @@
 {
   "name": "@yogsoth-ai/ekko",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Start and message Codex, Claude Code and Pi sessions by native ID on Windows.",
   "license": "SEE LICENSE IN LICENSE",
   "repository": "github:yogsoth-ai/ekko",
@@ -17,6 +17,10 @@
     "check:live": "node test/desktop.cjs --live"
   },
   "files": [
+    "app/live.js",
+    "app/media/live.js",
+    "app/media/chat.css",
+    "app/media/live.css",
     "bin/ekko.mjs",
     "vscode/",
     "scripts/*.ps1",

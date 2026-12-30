@@ -3,6 +3,47 @@ const { existsSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const vscode = require('vscode')
 
+function liveChat() {
+  const app = vscode.Uri.file(join(__dirname, '../app'))
+  const command = 'ekko.openLiveChat'
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left)
+  status.text = '$(comment-discussion) Ekko'
+  status.tooltip = '打开 Ekko 项目频道'
+  status.command = command
+  status.show()
+  vscode.commands.executeCommand('setContext', 'ekko.active', true)
+  let panel, state = { agents: [], messages: [] }
+  function refresh() {
+    if (panel?.visible) {
+      panel.webview.postMessage({ type: 'state', project: vscode.workspace.name, ...state })
+    }
+  }
+  const open = vscode.commands.registerCommand(command, () => {
+    if (panel) return panel.reveal(undefined, true)
+    panel = vscode.window.createWebviewPanel('ekko.liveChat', 'Ekko · 项目频道',
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
+      { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(app, 'media')] })
+    panel.onDidDispose(() => { panel = undefined })
+    panel.onDidChangeViewState(refresh)
+    panel.webview.onDidReceiveMessage(message => {
+      if (message?.type === 'ready') refresh()
+    })
+    panel.webview.html = require('../app/live.js').render(panel.webview, app)
+  })
+  return {
+    update(next) {
+      state = next
+      refresh()
+    },
+    dispose() {
+      panel?.dispose()
+      open.dispose()
+      status.dispose()
+      vscode.commands.executeCommand('setContext', 'ekko.active', false)
+    }
+  }
+}
+
 // A VSIX installed in a profile can be restricted to one local folder at packaging time.
 function matchesFolder(target) {
   const { workspaceFile, workspaceFolders } = vscode.workspace
@@ -16,10 +57,12 @@ exports.activate = async context => {
   const target = context.extension.packageJSON.ekkoWorkspace
   if (target !== undefined && !matchesFolder(target)) return
   const { serve } = await import('./terminals.mjs')
+  const { channel } = await import('./channel.mjs')
   // One live workspace can contain multiple folders, even folders shared with other windows.
   const scope = randomUUID()
-  const host = serve(vscode, scope)
-  context.subscriptions.push(host)
+  const chat = liveChat()
+  const host = serve(vscode, scope, channel(chat.update))
+  context.subscriptions.push(chat, host)
   const log = vscode.window.createOutputChannel('Ekko Terminals', { log: true })
   context.subscriptions.push(log)
   log.info('EKKO_WORKSPACE_ID=' + scope)
@@ -33,6 +76,7 @@ exports.activate = async context => {
       if (matchesFolder(target)) return
       watch.dispose()
       env.clear()
+      chat.dispose()
       host.dispose()
     })
     context.subscriptions.push(watch)
