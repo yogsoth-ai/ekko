@@ -2,7 +2,7 @@
   "name": "ekko-terminals",
   "displayName": "Ekko Terminals",
   "publisher": "yogsoth-ai",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "engines": {
     "vscode": "^1.100.0"
   },
