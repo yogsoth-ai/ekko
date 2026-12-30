@@ -46,7 +46,10 @@ export async function readReply(socket) {
 export function request(pipe, payload) {
   // Windows named pipes cannot half-close. Keep the pipe open for the reply.
   const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
-  return readReply(socket)
+  return readReply(socket).catch(err => {
+    if (err.code === 'EPIPE' || err.code === 'ECONNRESET') throw Error('Session closed', { cause: err })
+    throw err
+  })
 }
 
 export function requests(handle) {

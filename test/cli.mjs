@@ -196,6 +196,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   const scope = randomUUID()
   const env = { ...process.env, EKKO_WORKSPACE_ID: scope }
   const terminals = new Map()
+  const inFlight = Promise.withResolvers()
   let exited, forceId
   const vscode = {
     ThemeIcon: class { constructor(id) { this.id = id } },
@@ -218,7 +219,10 @@ test('launch real terminal options, route by native ID and clean up both ways', 
           }
         }
         const peer = attach(options.env, id, async text => {
-          if (text === 'stall') return new Promise(() => {})
+          if (text === 'stall') {
+            inFlight.resolve()
+            return new Promise(() => {})
+          }
           return text
         })
         terminals.set(terminal, id)
@@ -308,7 +312,8 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   const manual = [...terminals.keys()].find(terminal => terminal.id === ids.at(-1))
   manual.dispose()
   await assert.rejects(ekko('--send', 'hi', '--to', ids.pop()), /Not running/)
-  const stalled = assert.rejects(ekko('--send', 'stall', '--to', id), /Session closed|Not running/)
+  const stalled = assert.rejects(ekko('--send', 'stall', '--to', id), /Session closed/)
+  await Promise.race([inFlight.promise, stalled])
   await ekko('--close', ...ids)
   await stalled
   assert.equal(terminals.size, 0)
