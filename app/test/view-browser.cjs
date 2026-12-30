@@ -13,9 +13,9 @@ const { render } = require('../view')
 
 const browser = process.env.EKKO_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 
-async function page(t) {
+async function page(t, renderPage = render) {
   const dir = mkdtempSync(join(tmpdir(), 'ekko-view-'))
-  const html = render({
+  const html = renderPage({
     cspSource: "'self'",
     asWebviewUri: uri => pathToFileURL(uri.path),
   }, {
@@ -84,6 +84,36 @@ async function page(t) {
   const host = data => run("void dispatchEvent(new MessageEvent('message', {data:" + JSON.stringify(data) + '}))')
   return { run, call, host }
 }
+
+test('live channel shows one multicast and separate replies without interpreting message HTML',
+  { skip: !existsSync(browser), timeout: 30000 }, async t => {
+    const { run, host, call } = await page(t, require('../live').render)
+    assert.deepEqual(await run('sent'), [{ type: 'ready' }])
+    const agents = ['Codex · 1111aaaa', 'Claude · 2222bbbb', 'Pi · 3333cccc'].map((name, i) => ({ id: 'a' + i, name }))
+    const [codex, claude, pi] = agents.map(a => a.name)
+    const first = { id: 'm1', stamp: Date.now(), author: codex, to: [claude, pi], body: '<img src=x onerror=evil()>\n你好' }
+    const reply = { id: 'm2', stamp: Date.now(), author: pi, to: [codex], body: '收到 & <script>evil()</script>' }
+    const send = messages => host({ type: 'state', project: 'ekko', agents, messages })
+    await send([])
+    assert.equal(await run('findElement("#empty").hidden'), false)
+    await send([first])
+    assert.equal(await run('findElement("#log").children.length'), 1)
+    await send([first, reply])
+    await send([first, reply])
+    assert.equal(await run('findElement("#empty").hidden'), true)
+    const mentions = await run(`[...document.querySelectorAll('#log > *')].map(el =>
+      [...el.querySelectorAll('.mention')].map(m => m.textContent))`)
+    assert.deepEqual(mentions, [['@' + claude, '@' + pi], ['@' + codex]])
+    const roster = await run('findElement("#roster").textContent')
+    for (const agent of agents) assert.ok(roster.includes(agent.name))
+    const rows = await run('[...document.querySelectorAll("#log article")].map(el => el.textContent)')
+    for (const [i, m] of [first, reply].entries()) assert.ok(rows[i].includes(m.author) && rows[i].includes(m.body))
+    assert.equal(await run('!!findElement("#log img, #log script, textarea, button")'), false)
+    await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 520, deviceScaleFactor: 1, mobile: false })
+    await send([first, reply, { ...first, id: 'm3', body: 'w'.repeat(500) }])
+    assert.equal(await run('document.body.scrollWidth <= innerWidth && findElement("#feed").scrollWidth <= innerWidth'), true)
+    assert.deepEqual(await run('errors'), [])
+  })
 
 const room = {
   type: 'state', project: 'benchmark', user: 'Pthahnix',

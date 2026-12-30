@@ -1,0 +1,31 @@
+#status { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+#status::before { content: ""; width: 7px; height: 7px; background: var(--mint); border-radius: 50%; }
+.label { padding-block: 16px; align-items: center; }
+#count { font: 13px var(--mono); }
+.member { display: flex; align-items: center; padding: 6px; white-space: nowrap; }
+.member strong { font-size: 13px; }
+.badge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--tint);
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  font: bold 16px/1 var(--mono);
+}
+.metadata::after { content: none; }
+.metadata time { margin-left: 4px; }
+article p { margin-left: 34px; max-width: min(calc(100% - 34px), 760px); }
+.mention {
+  display: inline-block;
+  color: var(--tint);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 4px;
+  padding-inline: 5px;
+  font-size: 13px;
+  max-width: 100%;
+}
+@container conversation (max-width: 510px) {
+  article p { margin-left: 0; max-width: 100%; }
+}
