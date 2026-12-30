@@ -67,7 +67,9 @@ ekko --list
 
 ## 在项目频道旁观对话
 
-点击 VS Code 状态栏的 **Ekko**，或运行命令 **Ekko: Open Live Chat**。成员栏显示当前窗口启动和接入的会话。类型后面的八位是会话 UUID 的末尾，悬停可以看完整 ID。命令行仍用完整 UUID 或唯一的开头几位。
+运行 `ekko --chat` 打开当前窗口的只读频道。频道已经可见时重复执行没有额外动作。让 Agent 帮忙打开频道时，也用这条命令。它会在对应窗口内直接调用 VS Code 命令，避免自动点击状态栏打断终端的中文输入。
+
+手动打开时，也可以点击 VS Code 状态栏的 **Ekko**，或运行命令 **Ekko: Open Live Chat**。成员栏显示当前窗口启动和接入的会话。类型后面的八位是会话 UUID 的末尾，悬停可以看完整 ID。命令行仍用完整 UUID 或唯一的开头几位。
 
 在一个新集成终端里执行 `ekko --start pi cc:2`，把返回的第二、三行会话 ID 填入下面的提示，直接在 Pi 里请它执行。
 
@@ -107,11 +109,17 @@ Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-sessio
 
 ```powershell
 npm.cmd test
+npm.cmd run check:focus
 npm.cmd run check:desktop
 npm.cmd run check:workspaces
 npm.cmd run check:live
 ```
 
-第一条只用本地测试程序。后三条在临时安装目录、临时 VS Code 用户目录和扩展目录中运行，通过开发模式加载扩展，结束后清理。桌面检查启动六个真实终端并核对焦点及进程退出。工作区检查让两个多根窗口打开同一目录，双向检查列表、完整 ID 和前缀的隔离。实时检查还会调用模型，验证独立上下文及 Pi 向 Claude 发消息，会消耗模型额度。
+第一条只用本地测试程序。其余命令在临时安装目录、临时 VS Code 用户目录和扩展目录中运行，通过开发模式加载扩展，结束后清理。
+
+- `check:focus` 仅在隔离测试窗口启用本机回环调试端口。在临时终端保留未提交的拼音，连续打开两次频道，检查输入框是否失焦、拼音是否中断以及光标位置是否变化。
+- `check:desktop` 启动六个真实终端，核对活动终端及进程退出。
+- `check:workspaces` 让两个多根窗口打开同一目录，双向检查列表、完整 ID 和前缀的隔离。
+- `check:live` 还会调用模型，验证独立上下文及 Pi 向 Claude 发消息，会消耗模型额度。
 
 `npm.cmd run setup` 只安装或更新全局 npm 命令。它不会安装 VS Code 扩展。测试新版无需运行这条命令。
