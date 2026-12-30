@@ -50,8 +50,11 @@ test('full IDs require the right workspace and only managed sends reach the obse
     peer.destroy()
     control.close()
   })
+  // A plain shell must not inherit a running agent's attachment to another window.
+  const shell = { ...process.env, EKKO_TERMINAL_ID: undefined, CODEX_THREAD_ID: undefined,
+    CODEX_SESSION_ID: undefined, CLAUDE_CODE_SESSION_ID: undefined, PI_SESSION_ID: undefined }
   const send = workspace => promisify(execFile)(process.execPath, [entry, '--send', 'hello', '--to', id],
-    { cwd: tmpdir(), env: { ...process.env, EKKO_WORKSPACE_ID: workspace, EKKO_TERMINAL_ID: undefined }, windowsHide: true, timeout: 4000 })
+    { cwd: tmpdir(), env: { ...shell, EKKO_WORKSPACE_ID: workspace }, windowsHide: true, timeout: 4000 })
   await assert.rejects(send(undefined), /integrated terminal/i)
   await assert.rejects(send(randomUUID()), /Not running/)
   const result = await send(scope)
