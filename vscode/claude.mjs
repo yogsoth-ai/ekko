@@ -15,7 +15,7 @@ function hook(event) {
   socket.on('error', () => socket.destroy())
   socket.end(JSON.stringify({
     event: event.hook_event_name, promptId: event.prompt_id,
-    prompt: /^\[Ekko(?: user(?: \| [^\]]+)?)?\] /.test(event.prompt) ? event.prompt : undefined,
+    prompt: /^(?:\[Ekko\]|\[FROM=human \| USERNAME=[^\]]+ \| VIA=Ekko\]) /.test(event.prompt) ? event.prompt : undefined,
     reply: event.last_assistant_message, error: event.error
   }) + '\n')
 }

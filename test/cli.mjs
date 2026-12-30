@@ -20,7 +20,7 @@ const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 test('Codex follows only the new matching turn, never previous or private replies', async t => {
   const file = join(tmpdir(), randomUUID() + '.jsonl')
   const id = randomUUID()
-  const prompt = '[Ekko user] hello'
+  const prompt = '[FROM=human | USERNAME=user | VIA=Ekko] hello'
   const message = (turn_id, text) => ({ type: 'item_completed', turn_id, thread_id: id,
     item: { type: 'UserMessage', content: [{ type: 'text', text }] } })
   const answer = (turn_id, text) => ({ type: 'task_complete', turn_id, last_agent_message: text })
@@ -126,7 +126,11 @@ test('channel users have a label without a session ID, frozen for each send and 
   await send(post)
   await send(post, '鱼人')
   await send(post, 'user')
-  assert.deepEqual(prompts, ['[Ekko user] 你好！', '[Ekko user | 鱼人] 你好！', '[Ekko user] 你好！'])
+  assert.deepEqual(prompts, [
+    '[FROM=human | USERNAME=user | VIA=Ekko] 你好！',
+    '[FROM=human | USERNAME=鱼人 | VIA=Ekko] 你好！',
+    '[FROM=human | USERNAME=user | VIA=Ekko] 你好！'
+  ])
   assert.deepEqual(state.messages.filter(m => m.mine).map(m => m.author), ['user', '鱼人', 'user'])
   assert.deepEqual(state.messages.filter(m => m.toUser).map(m => m.to[0]), ['user', '鱼人', 'user'])
   assert.equal(new Set(state.messages.map(m => m.id)).size, 6)

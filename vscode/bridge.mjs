@@ -13,8 +13,7 @@ export function sessionServer(sessionId, ask, observe, prefix = '') {
       const turn = pending.then(() => {
         if (!messages.listening || client.destroyed) throw Error('Session closed')
         if (user === undefined) return ask(prefix + text)
-        const header = user === 'user' ? '[Ekko user] ' : '[Ekko user | ' + user + '] '
-        return ask(header + text)
+        return ask('[FROM=human | USERNAME=' + user + ' | VIA=Ekko] ' + text)
       })
       pending = turn.catch(() => {})
       const reply = await turn
