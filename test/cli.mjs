@@ -227,8 +227,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
           }
         }
         const peer = attach(options.env, id, async prompt => {
-          const text = prompt.slice(prompt.indexOf('] ') + 2)
-          if (text === 'stall') {
+          if (prompt === cliHeader + 'stall') {
             inFlight.resolve()
             return new Promise(() => {})
           }
