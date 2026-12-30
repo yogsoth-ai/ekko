@@ -104,7 +104,12 @@ async function readReply(socket) {
   if (!body) throw Error('Session disconnected before replying')
   const { reply, error } = JSON.parse(body)
   if (error) throw Error(error)
-  console.log(reply)
+  print(reply)
+}
+
+// PowerShell 5 decodes native stdout using the console code page, which may be GBK.
+function print(text) {
+  console.log(Buffer.from(text).toString('base64'))
 }
 
 async function listen(pipe, provider, name) {
@@ -206,6 +211,6 @@ try {
   const reason = { ENOENT: 'Not running', ECONNREFUSED: 'Not running', EADDRINUSE: 'Already running' }[err.code]
   const error = reason ? reason + ': ' + provider + ' ' + name : err.message
   if (receipt) report({ error })
-  else console.error(error)
+  else print(error)
   process.exitCode = 1
 }
