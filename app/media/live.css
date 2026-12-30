@@ -4,8 +4,8 @@
 #count { font: 13px var(--mono); }
 .member { display: flex; align-items: center; padding: 6px; white-space: nowrap; }
 .member strong { font-size: 13px; }
-.badge { flex: none; }
 .badge {
+  flex: none;
   display: inline-grid;
   place-items: center;
   width: 26px;
@@ -14,6 +14,13 @@
   color: var(--tint);
   background: color-mix(in srgb, currentColor 13%, transparent);
   font: bold 16px/1 var(--mono);
+}
+.me .badge::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle at 50% 27%, currentColor 3px, transparent 4px),
+    radial-gradient(ellipse 7px 5px at 50% 95%, currentColor 90%, transparent);
 }
 .metadata::after { content: none; }
 .metadata time { margin-left: 4px; }

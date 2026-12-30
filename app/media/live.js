@@ -20,7 +20,7 @@ function el(tag, text, className = '') {
 
 function badge(name) {
   const provider = name.split(' ')[0]
-  const icon = el('span', { Codex: '›_', Claude: '✳', Pi: 'π', 你: '我', Ekko: '!' }[provider], 'badge')
+  const icon = el('span', { Codex: '›_', Claude: '✳', Pi: 'π', 你: '', Ekko: '!' }[provider], 'badge')
   icon.setAttribute('aria-hidden', 'true')
   return icon
 }
