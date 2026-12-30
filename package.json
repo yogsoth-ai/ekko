@@ -1,0 +1,31 @@
+{
+  "name": "@yogsoth-ai/ekko",
+  "version": "0.3.1",
+  "description": "Start and message Codex, Claude Code and Pi sessions by native ID on Windows.",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": "github:yogsoth-ai/ekko",
+  "bin": {
+    "ekko": "bin/ekko.mjs"
+  },
+  "scripts": {
+    "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1",
+    "setup:workspace": "powershell.exe -NoProfile -NonInteractive -File scripts/install-workspace.ps1",
+    "preview": "node test/desktop.cjs --preview",
+    "test": "node --test test/cli.mjs",
+    "check:desktop": "node test/desktop.cjs",
+    "check:workspaces": "node test/desktop.cjs --workspaces",
+    "check:live": "node test/desktop.cjs --live"
+  },
+  "files": [
+    "bin/ekko.mjs",
+    "vscode/",
+    "scripts/*.ps1",
+    "test/"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "win32"
+  ]
+}

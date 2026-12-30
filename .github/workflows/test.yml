@@ -1,0 +1,44 @@
+name: Test Ekko
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Test workspace routing and terminal lifecycle
+        run: npm.cmd test
+      - name: Install the CLI and extension into a workspace with spaces
+        run: |
+          $workspace = Join-Path $env:RUNNER_TEMP 'Ekko workspace'
+          New-Item -ItemType Directory -Path $workspace | Out-Null
+          npm.cmd run setup:workspace -- "$workspace"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ext = Join-Path $workspace '.vscode/extensions/ekko-terminals'
+          $manifest = Get-Content -LiteralPath "$ext/package.json" -Raw | ConvertFrom-Json
+          if (!(Test-Path -LiteralPath (Join-Path $ext $manifest.main) -PathType Leaf)) { throw 'Missing extension entry' }
+          $pkg = Join-Path $ext 'cli/node_modules/@yogsoth-ai/ekko'
+          foreach ($dir in 'app','context','.worktree','.vscode','extension') {
+            if (Test-Path -LiteralPath "$pkg/$dir") { throw "Unexpected package contents: $dir" }
+          }
+          & "$ext/cli/ekko.ps1" --help
+      - name: Install channel UI test dependencies
+        run: npm.cmd ci --prefix app --ignore-scripts
+      - name: Test the channel UI
+        run: npm.cmd test --prefix app
+      - name: Check Webview behavior in Edge
+        run: npm.cmd run test:browser --prefix app

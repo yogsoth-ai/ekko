@@ -1,11 +1,13 @@
-# Go
-/bin/
+# Local builds
+node_modules/
 /dist/
-/ekko
-/ekko.exe
-/ekko-init
-/ekko-init.exe
-*.test
+/*.tgz
+*.vsix
+/.worktree/
+
+# Workspace installations and local channel data
+/.vscode/extensions/ekko-terminals/
+/channel/
 
 # Agents
 .codex/

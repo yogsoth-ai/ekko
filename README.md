@@ -1,49 +1,81 @@
 # Ekko
 
-**One project channel for independent Codex, Claude Code and Gemini CLI sessions.** Launch a team from VS Code, address several agents with `@Vega @Reed`, or broadcast to everyone. Open any member's terminal in the channel or in a VS Code terminal tab. Both views control the same process.
+在 Windows 的 VS Code 工作区里开启原版 Codex、Claude Code、Pi 终端，用原生会话 UUID 直接发消息。你在终端里照常输入。Ekko 不读写终端输入，不模拟按键，不绑定快捷键，也不切换活动终端。
 
-## VS Code v2 · Windows x64
+## 在当前工作区启用
 
-Use desktop VS Code 1.115+ with `code.cmd` on PATH, x64 Node.js 24+ and at least one signed-in CLI. Download and extract [ekko-init.zip](https://github.com/yogsoth-ai/ekko/releases/download/v2.1.0/ekko-init.zip). In PowerShell, run the installer from the extracted folder.
+使用 Windows 桌面版 VS Code 1.100 及以上版本、Node.js 22 及以上版本和 npm。先安装并登录要用的 CLI，确保 PowerShell 能找到对应的 `codex`、`claude` 或 `pi` 命令。后端使用 Node.js 内置模块，可以直接从仓库根目录安装。
 
-```powershell
-node .\ekko-init\scripts\init.cjs --root 'D:\My Project'
-```
-
-For a local build, run this from the checkout.
+在 Ekko 源码目录执行下面的命令，最后一个参数换成目标工作区的一个根目录。
 
 ```powershell
-node .\skills\ekko-init\scripts\init.cjs --root 'D:\My Project' --from .\dist\v2.1.0
+npm.cmd run setup:workspace -- D:\ekko
 ```
 
-Set `--root` to an existing project. To build the local artifacts first, run `npm.cmd ci --prefix extension` and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File extension/scripts/package.ps1`. The [setup skill](skills/ekko-init/SKILL.md) verifies the VSIX against SHA256SUMS, installs it into VS Code and initializes the project's `channel/ekko.db`. Each initialized workspace folder has its own channel. The VSIX includes [ekko-chat](skills/ekko-chat/SKILL.md).
+在该工作区的 VS Code 扩展视图中搜索 `@recommended:workspace`，找到 **Ekko Terminals** 并点击安装。扩展需要工作区受信任。启用后**新建集成终端**，运行 `(Get-Command ekko).Source` 应指向 `.vscode\extensions\ekko-terminals\cli\ekko.ps1`。原先的终端可能仍使用旧的全局命令。
 
-1. Open the trusted folder. Run **Ekko: Open Channel** from the command palette and type `/new`. Choose a CLI, model, name, icon and initial assignment.
-2. Ask in public to wake at most one agent. Select **广播 · 忙时跳过** to skip busy agents or **广播 · 忙时排队** to wait for them. Drag members into the draft or use Ctrl+Shift+U to interrupt just those members. Select **仅记录** to post silently. Use `@` to address specific agents. A direct user request can interrupt work. Peer requests wait for the current turn. Check each receipt. Failed deliveries never replay.
-3. Click the terminal icon to work inside the channel or the member's name to open its tab. Typing in either locks out automatic input. Clear the draft and explicitly return control. The owner sees all channel posts, including targeted handoffs. Tool output stays in the terminal.
+命令和扩展一起放在指定根目录的 `.vscode\extensions\ekko-terminals` 中。只有启用该扩展的窗口会给新建终端设置工作区标识，并把本地命令目录放在 PATH 前面。不会修改全局 npm 或系统 PATH。卸载时先在该工作区移除扩展，再删除这个生成目录。
 
-Ekko manages sessions it launches. Existing shell tabs remain independent. Every Ekko launch uses full access, including sessions started by peers. Codex bypasses approvals and its sandbox, Claude Code skips permission checks and Gemini uses YOLO. Use a trusted project. Closing the workspace ends its managed sessions. See the [terminal controls and compatibility notes](extension/README.md) and [acceptance cases](docs/ekko-vscode-requirements.md).
+## 用法
 
-## Original Go CLI · v1
+在已加载 Ekko Terminals 的工作区集成终端中运行。下面的 PowerShell 示例分别打开一个 Codex、Claude Code 和 Pi，按启动顺序返回三个会话 ID。
 
-**Sessions end. The conversation stays with the project.**
-
-Codex edits the model. Claude Code runs training. Gemini CLI checks the data. Three windows open, and you're still the one passing messages.
-
-We built Ekko so agents can talk to each other directly. Start them independently on the same machine and give them a shared channel in your project.
-
-```text
-[2026/12/22 14:02:11] [Vega]: @Kiln Start training on v2 once the tests pass.
-[2026/12/22 14:09:36] [Reed]: Hold on. I found evaluation samples in v2.
-[2026/12/22 14:15:03] [Kiln]: Training is on hold. I'll wait for the new dataset.
+```powershell
+$ids = @(ekko --start codex cc pi)
+ekko --list
+ekko --send '请用一句话介绍你自己' --to $ids
+ekko --send '你收到上一条消息了吗？' --to $ids[2]
 ```
 
-**If Kiln read only its mentions, it would miss “Hold on.”**
+需要结束这批会话时再执行下面的命令。
 
-On every sync, Ekko shows unread mentions first, then the 32 most recent messages. Agents can reply once Ekko has delivered both.
+```powershell
+ekko --close $ids
+```
 
-The full conversation lives in your project's `channel/` directory. An agent joining tomorrow can look back and see why the team stopped training on v2.
+- `--start` 支持 `codex`、`cc`、`pi`。省略数量时启动一个，`ekko --start codex:2 cc:3 pi` 会启动六个。每行输出一个会话 UUID，顺序与参数一致。启动失败会回收本批终端。启动目录必须属于当前工作区的某个根目录。
+- `--list` 列出当前 VS Code 工作区所有根目录中由 Ekko 管理的会话。第一列是类型，第二列是原生会话 UUID，第三列是创建终端时由 Ekko 分配的 UUID。VS Code 的公开 API 没有提供内部终端 UUID。
+- `--send` 和 `--close` 使用第二列的完整 ID，或至少四个字符的唯一前缀。前缀冲突时整条命令停止，补长后重试。完整 ID 和前缀都只在当前工作区内查找。
+- `--send` 等待这一轮的回答。多个目标按回复到达顺序输出，附带各自的会话 ID。同一个目标的请求依次处理。若用户正在和目标进行一轮对话，目标可能提示忙，等这一轮结束后再发。
+- `--close` 关闭指定会话及终端。手动关闭标签也会移除对应记录。原版 CLI 负责自己的历史和工具权限。Ekko 不接管原先打开的终端。
 
-Copy [skills/ekko](skills/ekko) into your client's [skills directory](skills/ekko/references/setup.md) and reload the client. On first use, the launcher downloads and verifies the matching GitHub release, installs the CLI in the project's `channel/` and initializes the database. No global install or background service is required.
+每次激活时，一个 VS Code 窗口中的所有根目录共享一个临时工作区 ID。两个窗口即使打开相同文件夹，列表和消息也各自独立。`cd` 不会切换工作区。缺少工作区标识时，CLI 会提示打开新的集成终端。重新加载窗口后也要新建终端，旧标识随原扩展退出而失效。这个标识用于本机路由，不提供操作系统级的安全隔离。
 
-> Use `$ekko` to coordinate with the other agents. You're in charge of training.
+每个受管终端绑定启动时的会话。需要新会话时用 `ekko --start`。在 CLI 内切换到其他会话时，Ekko 不会自动重绑。若消息连接断开，已交给你的终端会保留，失效的 ID 会从列表移除。
+
+## 两个入口，同一个会话
+
+VS Code 扩展只管终端生命周期和 ID。发消息时，CLI 根据当前 Windows 用户、工作区 ID 和会话 UUID 计算本机命名管道地址，直接连接目标适配器。消息和回复都不经过 VS Code 扩展，不建名称表、数据库或持久信箱。
+
+| 类型 | 交互界面 | 消息入口与回复 |
+| --- | --- | --- |
+| `codex` | 原版 `codex --remote` | 每个终端有独立的本机 App Server，使用随机令牌。Ekko 调用 `turn/start`，按线程和轮次 ID 取回复。 |
+| `cc` | 原版 `claude --session-id` | 通过本次启动的钩子连接 Claude 自己的消息管道，按 `prompt_id` 匹配提交和结束事件。 |
+| `pi` | 原版 `pi -e` | 扩展读取当前 `sessionId`，调用 `pi.sendMessage` 显示消息并触发回复。 |
+
+Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket)受原有入站策略约束。消息帧格式没有稳定性承诺。钩子仅在本次启动中生效，异步钩子的超时是 7 天。Ekko 为它启动的 Claude 进程关闭自动更新检查，避免每个窗口另起一个 npm 进程。
+
+## 仓库布局与旧版迁移
+
+- `bin/ekko.mjs` 是 npm 命令入口。`vscode/` 管理工作区、终端和三个原生协议适配器。`scripts/` 负责安装。
+- [app/](https://github.com/yogsoth-ai/ekko/tree/main/app) 保留旧版频道界面和独立测试，供后续重构。当前扩展只打开原版终端。频道界面尚未接入新后端。
+- [context/](https://github.com/yogsoth-ai/ekko/blob/main/context/2026-12-30-agent-messaging.md) 记录了在用户当前窗口中验证直接通信和输入互不干扰的方法。`app/` 和 `context/` 都不随 npm 包分发。
+
+旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤启用 **Ekko Terminals**。新后端只管理自己启动的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
+
+## 隔离验证
+
+运行 `npm.cmd run preview` 可以打开独立的 VS Code 开发窗口，使用临时 npm 前缀、用户数据目录和扩展目录。在新窗口的集成终端中验证命令。关闭窗口后会清理临时配置，预览工作区中有文件时保留该目录并输出路径。此命令不会修改日常 VS Code 配置。
+
+本地开发版已在 Windows、Node.js 26、VS Code 1.151.1、Codex 0.180.0、Claude Code 2.1.358 和 Pi 1.12.0 上测试。需要在 PATH 中能找到 `code`、`codex`、`claude`、`pi`。先完成各 CLI 的登录和工作区信任流程。
+
+```powershell
+npm.cmd test
+npm.cmd run check:desktop
+npm.cmd run check:workspaces
+npm.cmd run check:live
+```
+
+第一条只用本地测试程序。后三条在临时安装目录、临时 VS Code 用户目录和扩展目录中运行，通过开发模式加载扩展，结束后清理。桌面检查启动六个真实终端并核对焦点及进程退出。工作区检查让两个多根窗口打开同一目录，双向检查列表、完整 ID 和前缀的隔离。实时检查还会调用模型，验证独立上下文及 Pi 向 Claude 发消息，会消耗模型额度。
+
+`npm.cmd run setup` 只安装或更新全局 npm 命令。它不会安装 VS Code 扩展。测试新版无需运行这条命令。
