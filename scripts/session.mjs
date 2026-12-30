@@ -111,27 +111,29 @@ async function listen(pipe, provider, name) {
   const server = createServer(socket => {
     const incoming = createInterface({ input: socket })
     incoming.on('error', () => socket.destroy())
-    incoming.once('line', body => {
-      pending = pending.then(async () => {
-        try {
-          const { stop, text } = JSON.parse(body)
-          if (!server.listening) throw Error('Session closed')
-          if (stop) {
-            server.close()
-            child.stdin.end()
-            await closed
-            socket.end(JSON.stringify({ reply: 'Stopped ' + name }))
-            return
-          }
-          if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
-          const ask = await ready
-          const reply = await ask(text)
-          if (!reply.trim()) throw Error(provider + ' returned no text')
-          socket.end(JSON.stringify({ reply }))
-        } catch (err) {
-          socket.end(JSON.stringify({ error: err.message }))
+    incoming.once('line', async body => {
+      try {
+        const { stop, text } = JSON.parse(body)
+        if (stop) {
+          close()
+          child.stdin.end()
+          await closed
+          return socket.end(JSON.stringify({ reply: 'Stopped ' + name }))
         }
-      })
+        if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
+        // Only turns queue behind one another. Stop must work during a stalled turn.
+        const turn = pending.then(async () => {
+          const ask = await ready
+          if (!server.listening) throw Error('Session closed')
+          return ask(text)
+        })
+        pending = turn.catch(() => {})
+        const reply = await turn
+        if (!reply.trim()) throw Error(provider + ' returned no text')
+        socket.end(JSON.stringify({ reply }))
+      } catch (err) {
+        socket.end(JSON.stringify({ error: err.message }))
+      }
     })
   })
   await once(server.listen(pipe), 'listening')
