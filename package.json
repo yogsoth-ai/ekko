@@ -1,0 +1,20 @@
+{
+  "name": "@yogsoth-ai/ekko",
+  "version": "0.1.0",
+  "description": "Start and message named Codex, Claude Code and Pi sessions on Windows.",
+  "license": "UNLICENSED",
+  "repository": "github:yogsoth-ai/ekko",
+  "bin": {
+    "ekko": "bin/ekko.mjs"
+  },
+  "files": [
+    "bin/ekko.mjs",
+    "lib/host.mjs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "win32"
+  ]
+}
