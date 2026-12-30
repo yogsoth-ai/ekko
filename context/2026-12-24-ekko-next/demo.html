@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ekko · 频道实验室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#15171d;color:#e6e8f0;font:14px/1.6 "Segoe UI","Microsoft Yahei",sans-serif;--accent:#b9b0ff;--panel:#22242e;--line:#363944}
+body.alt{--accent:#82e0c9;--panel:#192d31;--line:#34494d}
+header,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{height:56px;padding:0 20px;border-bottom:1px solid var(--line)}
+strong{color:var(--accent)}header strong{font-size:21px;letter-spacing:2px}small,label,footer{color:#acb1c2;font-size:12px}
+button,select,textarea,input{font:inherit;color:inherit;background:#292d39;border:1px solid #464b5b;border-radius:7px;padding:7px 10px}button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.43;cursor:default}
+main{display:grid;grid-template-columns:215px minmax(350px,1fr) 290px;height:calc(100dvh - 56px)}
+aside,article{padding:20px;overflow:auto;background:#1b1e26}aside{border-right:1px solid var(--line)}article{border-left:1px solid var(--line)}
+section{min-width:0;display:flex;flex-direction:column;background:var(--panel)}h2,h3,p{margin:0 0 12px}h2{font-size:17px}h3{margin-top:18px;font-size:14px}nav{display:grid;gap:6px;margin:10px 0 28px}nav button{text-align:left;background:none;border-color:transparent}nav .on{background:#39384e;color:var(--accent)}
+.member{padding:9px 0;display:flex;align-items:center;gap:10px}.dot{height:8px;width:8px;background:#77d4b4;border-radius:50%}.member small{display:block}
+#feed{flex:1;overflow:auto;padding:0 22px}.post{display:flex;gap:14px;margin:22px 0}.avatar{flex:0 0 34px;height:34px;border-radius:50%;text-align:center;line-height:34px;font-weight:700;color:#15171d;background:var(--accent)}.post:nth-child(even) .avatar{background:#82d8c8}.body{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.head{border-bottom:1px solid var(--line);padding:16px 22px}.head h2{margin:0}.head small{margin-left:auto}.compose{padding:14px 18px;border-top:1px solid var(--line)}
+textarea{display:block;width:100%;resize:vertical;min-height:78px;margin:9px 0;background:#191b23}footer{justify-content:space-between}.primary{background:var(--accent);color:#14151c;font-weight:bold}.primary:hover{color:#16171c;filter:brightness(1.1)}
+.card{border:1px solid var(--line);border-radius:9px;padding:14px;margin-bottom:14px;background:#14171e}.num{font-size:30px;line-height:1.4;color:var(--accent);font-weight:600}input{width:100%;background:#0f1117;font:13px Consolas,monospace;margin:8px 0}.card button{font-size:12px;margin:4px 2px 0 0}#reason{font-size:13px;margin-top:10px}#events{padding-left:18px;color:#b8bed0;font-size:12px}#events li{margin-bottom:7px}
+@media(max-width:970px){main{grid-template-columns:1fr 265px}aside{grid-column:1/-1;padding:8px 15px}aside>small,#team,aside h3{display:none}nav{display:flex;margin:0;flex-wrap:wrap}main{grid-template-rows:auto minmax(0,1fr)}}
+@media(max-width:670px){main{display:block;height:auto}header{height:auto;padding:10px 14px}section{min-height:530px}#feed{max-height:48vh;min-height:220px}article{padding:15px}.head small{margin:0}nav button{padding:4px}aside{display:flex;gap:10px;flex-wrap:wrap}}
+</style>
+<header><strong>ekko</strong><span> / 频道实验室</span><small>离线模拟 · 不连接真实会话</small><button id="reset" style="margin-left:auto">重置演示</button></header>
+<main><aside><small>项目 / D:\ekko</small><nav id="topics"></nav><h3>职责与当前工作</h3><div id="team"></div><button id="online">模拟全员离线</button></aside>
+<section><div class="head row"><h2 id="title"></h2><small>项目可见 · 普通跟帖不打断</small></div><div id="feed" role="log"></div>
+<div class="compose"><div class="row"><label>发布方式 <select id="mode"><option>按职责提问</option><option>仅记录</option><option>独立复核</option><option>全员回复</option></select></label><button id="repeat">重复上次提问</button></div>
+<textarea id="draft" aria-label="频道草稿" placeholder="写一条消息，或试试重复提问"></textarea><footer>Enter 换行 · Ctrl + Enter 发送<button id="post" class="primary">发布 ↑</button></footer></div></section>
+<article><h2>本次路由</h2><div class="card" aria-live="polite"><small>模拟唤醒 / 在线成员</small><div class="num" id="count">0 / 4</div><p id="reason">发送问题，查看谁会开始工作。</p><button id="finish">模拟提交结果</button></div>
+<h3>终端 · Mira</h3><div class="card"><small id="guard"></small><input id="term" placeholder="输入一段未发送的草稿" aria-label="终端模拟草稿"><button id="link">断开连接</button><button id="clear">撤稿并交还</button><p id="pending"></p></div>
+<h3>更新试点</h3><div class="card"><small>仅替换配色，观察两个草稿</small><br><button id="style">预览新版样式</button><button id="rollback">回退</button></div>
+<h3>事件记录</h3><ol id="events"></ol></article></main>
+<script>
+const $=id=>document.getElementById(id)
+const names=['Mira','Reed','Bram','primary-iris'],roles=['终端输入','协作去重','服务恢复','协调与兜底']
+const examples=['终端重连后，草稿会被覆盖吗？','广播后，谁需要回答？','作业断线后如何交接？','记录一个新想法']
+const answers=['保留草稿并拒绝旧连接写入。','由当前负责人回答，其他人继续原任务。','先核查旧作业，状态未知时暂停重跑。','协调人接手核对。']
+let t=0,online=true,connected=true,seq=0
+const threads=roles.map(()=>[]),questions=new Map(),drafts=[...examples],last=[],jobs=[],events=[]
+function el(tag,value,cls){const n=document.createElement(tag);n.textContent=value;n.className=cls||'';return n}
+function eventLine(s){events.unshift(s);$('events').replaceChildren(...events.slice(0,6).map(x=>el('li',x)))}
+function add(i,who,body,detail){threads[i].push({id:++seq,who,body,detail});return seq}
+function feed(){
+ $('title').textContent='# '+roles[t];$('feed').replaceChildren()
+ for(const m of threads[t]){
+  const p=el('div','','post'),content=el('div','','body')
+  content.append(el('strong',m.who),el('small','    #'+m.id+' · '+m.detail),el('div',m.body))
+  p.append(el('div',m.who[0].toUpperCase(),'avatar'),content);$('feed').append(p)
+ }
+ $('feed').scrollTop=$('feed').scrollHeight
+ $('repeat').disabled=!last[t]
+}
+function update(){
+ $('guard').textContent=!connected?'断线 · 自动写入暂停':$('term').value?'草稿受保护 · 未接管':'空闲 · 可接收'
+ $('team').replaceChildren()
+ if(online)names.forEach((n,i)=>{
+  const a=el('div','','member'),s=el('div',n)
+  s.append(el('small',roles[i]+' · '+(jobs.some(j=>j.active&&j.owner===n)?'待交付':'空闲')))
+  a.append(el('i','','dot'),s);$('team').append(a)
+ })
+ $('online').textContent=online?'模拟全员离线':'恢复成员'
+ $('link').textContent=connected?'断开连接':'重连'
+ $('pending').textContent=jobs.filter(j=>j.wait).length+' 项等待 · 不自动补发'
+ $('finish').disabled=!online||!jobs.some(j=>j.active&&j.t===t&&!(j.owner==='Mira'&&(!connected||$('term').value)))
+ $('repeat').disabled=!last[t]
+}
+function route(n,why){$('count').textContent=n+' / '+(online?4:0);$('reason').textContent=why;eventLine(why);update()}
+function topic(i){
+ drafts[t]=$('draft').value;t=i;$('draft').value=drafts[t]
+ Array.from($('topics').children).forEach((b,k)=>b.classList.toggle('on',k===t))
+ feed();update()
+}
+roles.forEach((r,i)=>{const b=el('button','#  '+r);b.onclick=()=>topic(i);$('topics').append(b)
+ add(i,'primary-iris','这个话题由 '+names[i]+' 跟进。公开跟帖可以随时补读。','话题说明')})
+add(0,'Mira','输入框里有字时先保护草稿。打开终端、聚焦和确认启动许可都不会触发接管。','方案')
+add(0,'Bram','如果旧连接的回车还在路上，重连后必须在执行机写入前再检查一次。','反例')
+add(0,'Mira','采纳。切换连接后，迟到的旧回车失效。','修订')
+function post(repeat=false){
+ const body=repeat?last[t]:$('draft').value
+ if(!body||!body.trim())return
+ const mode=repeat?0:$('mode').selectedIndex,key=JSON.stringify([t,body]),old=questions.get(key)
+ if(!repeat)$('draft').value=''
+ if(mode===0)last[t]=body
+ const id=add(t,'Pthahnix',body,'项目可见')
+ let reason='',count=0
+ if(mode===1)reason='仅记录 · 无需回应'
+ else if(old&&mode===0)reason=old.done?'复用结果 #'+old.done:'已有相同请求 #'+old.id+' · 跟随进度'
+ else if(!online)reason='已保存 · 无在线成员，等待分配'
+ else{
+  const targets=mode===3?names:mode===2?[names[t],names[(t+1)%4]]:[names[t]]
+  const awake=[]
+  // A new explicit request supersedes a held copy without replaying it.
+  for(const j of jobs)if(j.wait&&j.t===t&&j.body===body&&targets.includes(j.owner))j.wait=false
+  for(const owner of targets){
+   const wait=owner==='Mira'&&(!connected||!!$('term').value)
+   const j={t,owner,id,active:!wait,wait,body}
+   jobs.push(j);if(!wait)awake.push(owner)
+   if(mode===0&&!wait)questions.set(key,j)
+  }
+  count=awake.length;reason=awake.length?'唤醒 '+awake.join('、'):'已保存 · 终端受保护'
+  if(count<targets.length)reason+=' · Mira 暂缓'
+ }
+ threads[t].at(-1).detail=reason;feed();route(count,reason)
+}
+$('post').onclick=()=>post()
+$('draft').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing&&!e.repeat){e.preventDefault();post()}}
+$('repeat').onclick=()=>post(true)
+$('finish').onclick=()=>{
+ for(const j of jobs.filter(j=>j.active&&j.t===t)){
+  if(j.owner==='Mira'&&(!connected||$('term').value))continue
+  j.active=false;j.done=add(t,j.owner,j.body===examples[t]?answers[t]:'已提交该问题的模拟结果。','回应 #'+j.id)
+ }
+ feed();route(0,'已交付 · 同题可引用结果')
+}
+$('term').oninput=update;$('link').onclick=()=>{connected=!connected;update();eventLine(connected?'连接已更新 · 拒绝旧写入':'已断开 · 草稿保留')}
+$('clear').onclick=()=>{$('term').value='';update();eventLine('撤稿 · 未重放历史消息')}
+$('online').onclick=()=>{online=!online;route(0,online?'成员恢复 · 无历史重放':'成员离线 · 仍可记录')}
+$('style').onclick=()=>{document.body.classList.add('alt');eventLine('预览样式 B · DOM 保留')}
+$('rollback').onclick=()=>{document.body.classList.remove('alt');eventLine('已回退样式 A')}
+$('reset').onclick=()=>location.reload()
+$('draft').value=examples[0];topic(0)
+</script></html>

@@ -1,7 +1,7 @@
 'use strict'
 const {test} = require('node:test')
 const assert = require('node:assert/strict')
-const {launch, executable, icons, clients} = require('../launch')
+const {launch, executable, icons, clients, nodePath} = require('../launch')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -37,4 +37,17 @@ test('discovery picks an absolute executable, never the project or a .cmd wrappe
   fs.writeFileSync(script,'')
   fs.writeFileSync(path.join(dir,'node.exe'),'')
   assert.deepEqual(executable('gemini',dir),{file:path.join(dir,'node.exe'),prefix:[script]})
+})
+
+test('discovery resolves POSIX executables and node for Linux VS Code Remote hosts', () => {
+  const files = new Set(['/usr/local/bin/claude', '/usr/bin/node'])
+  const fsImpl = {
+    statSync(p) { return files.has(p) ? { isFile: () => true } : undefined },
+    accessSync(p) { if (!files.has(p)) throw new Error('EACCES') }
+  }
+  assert.deepEqual(
+    executable('claude', '/usr/local/bin:/usr/bin', { platform: 'linux', fsImpl }),
+    { file: '/usr/local/bin/claude', prefix: [] }
+  )
+  assert.equal(nodePath('/usr/local/bin:/usr/bin', { platform: 'linux', fsImpl }), '/usr/bin/node')
 })

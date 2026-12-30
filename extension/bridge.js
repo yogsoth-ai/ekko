@@ -1,16 +1,26 @@
 'use strict'
 const net=require('node:net')
-const {createHash}=require('node:crypto')
 const fs=require('node:fs')
-const os=require('node:os')
-const path=require('node:path')
-function endpoint(root) {
-  const dir=fs.realpathSync.native(root)
-  const key=createHash('sha256').update(process.platform==='win32'?dir.toLowerCase():dir).digest('hex')
-  return process.platform==='win32'?'\\\\.\\pipe\\ekko-'+key:path.join(os.tmpdir(),'ekko-'+key+'.sock')
+const {socketEndpoint}=require('./platform')
+function endpoint(root, opts) {
+  return socketEndpoint(root, opts)
+}
+async function cleanStaleSocket(pipePath, {platform=process.platform, fsImpl=fs, connect=net.createConnection}={}) {
+  if(platform==='win32') return false
+  if(!fsImpl.existsSync(pipePath)) return false
+  const alive=await new Promise(resolve=>{
+    const probe=connect(pipePath)
+    probe.setTimeout?.(500,()=>{probe.destroy?.();resolve(false)})
+    probe.once('connect',()=>{probe.destroy?.();resolve(true)})
+    probe.once('error',()=>{probe.destroy?.();resolve(false)})
+  })
+  if(alive) throw Object.assign(new Error('address already in use: '+pipePath),{code:'EADDRINUSE'})
+  try { fsImpl.unlinkSync(pipePath) } catch {}
+  return true
 }
 async function listen(room) {
   const pipe=endpoint(room.root)
+  await cleanStaleSocket(pipe)
   const sockets=new Set()
   const server=net.createServer(socket=>{
     sockets.add(socket)
@@ -37,6 +47,13 @@ async function listen(room) {
     server.once('error',reject)
     server.listen(pipe,()=>{server.off('error',reject);resolve()})
   })
-  return {pipe,close(){server.close();for(const s of sockets)s.destroy()}}
+  return {
+    pipe,
+    close(){
+      server.close()
+      for(const s of sockets)s.destroy()
+      if(process.platform!=='win32'){try{fs.unlinkSync(pipe)}catch{}}
+    }
+  }
 }
-module.exports={endpoint,listen}
+module.exports={endpoint,listen,cleanStaleSocket}

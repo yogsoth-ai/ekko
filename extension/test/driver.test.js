@@ -5,6 +5,10 @@ const {Driver, classify, paste, interrupt} = require('../driver')
 
 const idle = {codex:'› Ask Codex to do anything',claude:'❯ ',gemini:'│ >   Type your message or @path/to/file'}
 const running = {codex:'• Working (5s • esc to interrupt)',claude:'✶ Working… (esc to interrupt)',gemini:'⠼ Running… (esc to cancel, 4s)'}
+function confirmClaude(driver, body) {
+  driver.screen('blocked','──────\n❯ '+body+'\n──────\n  ⏵⏵ bypass permissions on')
+}
+
 function mock(cli = 'codex', timeout = 1000) {
   const writes = [], events = []
   const d = new Driver(cli, (s,done) => { writes.push(s); done?.() }, () => {}, {timeout})
@@ -24,7 +28,7 @@ test('trust, non-empty drafts, prompts and unknown screens cannot receive automa
   }
 })
 
-test('Claude trust navigation still takes control and preserves an untouched launch task',()=>{
+test('Claude trust navigation protects input and preserves only an untouched launch task',()=>{
   const initialTask='review seed 17'
   for (const key of ['\x1b[B','x']) {
     const writes=[]
@@ -35,13 +39,14 @@ test('Claude trust navigation still takes control and preserves an untouched lau
     assert.deepEqual(writes,[])
     d.input(key)
     d.input('\r')
-    d.screen('busy')
+    assert.equal(d.state,'input_guard')
     d.deliver('A','skip',()=>{})
     assert.deepEqual(writes,[key,'\r'])
-    d.release()
+    d.screen('busy')
+    assert.equal(d.state,key==='x'?'input_guard':'busy')
     d.deliver('A','stop',()=>{})
     d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ auto mode on')
-    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    assert.deepEqual(writes.slice(2),key==='x'?[]:['\x1b','\x03'])
     d.end()
   }
 })
@@ -58,13 +63,34 @@ test('the Claude bypass warning requires manual input and only preserves an unto
     assert.deepEqual(writes,[])
     d.input(key)
     d.input('\r')
-    assert.equal(d.state,'manual')
+    assert.equal(d.state,'input_guard')
     d.screen('busy')
-    d.release()
+    assert.equal(d.state,key==='x'?'input_guard':'busy')
     d.deliver('USER Pthahnix','stop',()=>{})
     d.screen('blocked','──────\n❯ '+initialTask+'\n──────\n  ⏵⏵ bypass permissions on')
-    assert.deepEqual(writes.slice(2),key==='x'?['\x1b']:['\x1b','\x03'])
+    assert.deepEqual(writes.slice(2),key==='x'?[]:['\x1b','\x03'])
     d.end()
+  }
+})
+
+test('returning control cannot reuse the frame before the last human key', () => {
+  for (const cli of Object.keys(idle)) {
+    for (const frame of ['idle','busy']) {
+      const {d,writes,events,deliver}=mock(cli)
+      d.screen(frame)
+      d.input('x')
+      d.screen(frame)
+      d.input('y')
+      d.release()
+      deliver()
+      assert.deepEqual(writes,['x','y'],cli+' '+frame)
+      assert.deepEqual(events.map(e=>e[0]),['failed'])
+      d.screen('idle')
+      assert.deepEqual(writes,['x','y'])
+      deliver()
+      assert.equal(writes.length,3)
+      d.end()
+    }
   }
 })
 
@@ -73,7 +99,7 @@ test('the first human key cancels every remaining automatic write, even after re
   d.screen('busy')
   deliver()
   d.input('你')
-  assert.equal(d.state,'manual')
+  assert.equal(d.state,'input_guard')
   d.screen('idle')
   deliver()
   assert.deepEqual(writes,[interrupt('codex'),'你'])
@@ -99,6 +125,7 @@ test('busy peers interrupt once, reject a second send and need a fresh idle scre
       d.screen('blocked','▄▄▄▄▄▄\n > [Ekko · A] review\n▀▀▀▀▀▀\n workspace /model\n demo Auto')
       await new Promise(resolve=>setTimeout(resolve,100))
     }
+    if(cli==='claude') confirmClaude(d,'[Ekko · A] review')
     assert.equal(writes.join(''),interrupt(cli)+paste('[Ekko · A] review'))
     d.screen('busy')
     assert.deepEqual(events.map(e=>e[0]),['interrupting','failed','submitted','working'])
@@ -160,6 +187,8 @@ test('a timeout with no fresh prompt leaves the session blocked even after anoth
   assert.notEqual(d.state,'idle')
   await new Promise(resolve=>setTimeout(resolve,30))
   assert.equal(d.state,'blocked')
+  assert.equal(events.at(-1)[0],'unconfirmed')
+  assert.match(events.at(-1)[1], /未确认开始/)
   deliver()
   assert.equal(writes.length,1)
   assert.equal(events.at(-1)[0],'failed')
@@ -174,7 +203,7 @@ test('manual input gets through even if recording a failed receipt throws',()=>{
   d.input('human draft')
   d.screen('idle')
   assert.deepEqual(writes,['\x1b','human draft'])
-  assert.equal(d.state,'manual')
+  assert.equal(d.state,'input_guard')
 })
 test('worker confirmation determines submission and a lost connection never acknowledges a write',()=>{
   const events=[]
@@ -205,10 +234,11 @@ test('a transient empty Claude composer after Escape cannot merge old and new re
     const {d,deliver,writes}=mock('claude')
     d.screen('idle')
     deliver()
+    confirmClaude(d,'[Ekko · A] review')
     d.screen('busy')
     d.deliver('B','replace',()=>{})
     d.screen('idle')
-    assert.deepEqual(writes.slice(1),['\x1b'])
+    assert.deepEqual(writes.slice(2),['\x1b'])
     if (restore==='auto' || restore==='draft') {
       const draft=restore==='auto'?'[Ekko · A] review':'human draft'
       d.screen('blocked','──────\n❯ '+draft+'\n──────\n  ⏵⏵ bypass permissions on')
@@ -216,14 +246,17 @@ test('a transient empty Claude composer after Escape cannot merge old and new re
     }
     if(restore==='manual') { d.input('x'); d.release() }
     await new Promise(resolve=>setTimeout(resolve,200))
-    const after=writes.slice(2)
+    const after=writes.slice(3)
     if (restore==='empty' || restore==='merged') {
       assert.deepEqual(after,[paste('[Ekko · B] replace').slice(0,-1)])
       const extra=restore==='merged'?'[Ekko · A] review':''
       d.screen('blocked','──────\n❯ '+extra+'[Ekko · B] replace\n──────\n  ⏵⏵ bypass permissions on')
-      assert.deepEqual(writes.slice(3),extra?[]:['\r'])
+      assert.deepEqual(writes.slice(4),extra?[]:['\r'])
       assert.equal(d.state,extra?'blocked':'submitting')
-    } else assert.deepEqual(after,restore==='auto'?['\x03',paste('[Ekko · B] replace')]:restore==='manual'?['x']:[])
+    } else if (restore==='auto') {
+      confirmClaude(d,'[Ekko · B] replace')
+      assert.deepEqual(writes.slice(3),['\x03',paste('[Ekko · B] replace').slice(0,-1),'\r'])
+    } else assert.deepEqual(after,restore==='manual'?['x']:[])
     d.end()
   }
 })
@@ -233,13 +266,15 @@ test('Claude clears only its exact restored automatic task before replacing it',
     const {d,deliver,writes,events}=mock('claude')
     d.screen('idle')
     deliver()
+    confirmClaude(d,'[Ekko · A] review')
     d.screen('busy')
     d.deliver('B','replace',s=>events.push([s]))
     const line = match ? '[Ekko · A] review' : '[Ekko · A] review human'
     d.screen('blocked','──────\n❯\u00a0'+line+' \n──────\n  ⏵⏵ auto mode on')
     d.screen('blocked','──────\n❯\u00a0'+line+' \n──────\n  ⏵⏵ auto mode on')
     d.screen('idle')
-    assert.deepEqual(writes.slice(1),match?['\x1b','\x03',paste('[Ekko · B] replace')]:['\x1b'])
+    if (match) confirmClaude(d,'[Ekko · B] replace')
+    assert.deepEqual(writes.slice(2),match?['\x1b','\x03',paste('[Ekko · B] replace').slice(0,-1),'\r']:['\x1b'])
   }
 })
 test('a historical prompt, unknown draft or missing PTY does not authorize a write',()=>{
@@ -342,11 +377,28 @@ test('the first Claude interrupt recognises only an untouched startup task',()=>
     if (draft===null) {
       driver.input('x')
       driver.release()
+      driver.screen('busy')
     }
     driver.deliver('Vega','stop',()=>{})
     driver.screen('blocked','──────\n❯ '+(draft??initialTask)+'\n──────\n  ⏵⏵ auto mode on')
     driver.screen('idle')
-    assert.deepEqual(writes,draft===initialTask?['\x1b','\x03',paste('[Ekko · Vega] stop')]:draft===null?['x','\x1b']:['\x1b'])
+    if (draft===initialTask) confirmClaude(driver,'[Ekko · Vega] stop')
+    assert.deepEqual(writes,draft===initialTask?['\x1b','\x03',paste('[Ekko · Vega] stop').slice(0,-1),'\r']:draft===null?['x']:['\x1b'])
     driver.end()
+  }
+})
+
+test('an uncorrelated Claude paste chip never authorizes Enter', () => {
+  for (const body of ['A\nB', 'C\nD', 'x'.repeat(300)]) {
+    const writes = []
+    const receipts = []
+    const d = new Driver('claude', (data, ack) => { writes.push(data); ack?.() }, () => {})
+    d.screen('idle')
+    d.deliver('USER Pthahnix', body, status => receipts.push(status))
+    confirmClaude(d, body.length > 200 ? '[Pasted text #2]' : '[Pasted text #17 +1 line]')
+    assert.equal(writes.length, 1)
+    assert.ok(!writes[0].endsWith('\r'))
+    assert.ok(!receipts.includes('submitted'))
+    d.end()
   }
 })

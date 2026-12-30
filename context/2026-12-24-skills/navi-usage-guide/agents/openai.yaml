@@ -1,0 +1,3 @@
+interface:
+  display_name: "Navi Workstation"
+  short_description: "Check Navi storage, Python environments, and GPU allocations"

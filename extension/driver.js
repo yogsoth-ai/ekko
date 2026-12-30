@@ -38,6 +38,8 @@ function classify(cli, text, cursor) {
   if (cursor !== undefined && cli === 'gemini' && cursor !== index &&
       !(cursor===rows.length-1 && geminiBox(rows,index))) return 'blocked'
   if (cli === 'claude' && cursor !== undefined && !/^[─━]{3,}/.test(rows[index+1]?.trim() || '')) return 'blocked'
+  // A quoted empty prompt and busy footer can both be part of a multiline draft.
+  if (cli === 'claude' && index > 0 && !/^[─━]{3,}/.test(rows[index-1].trim()) && composer(cli,text)) return 'blocked'
   if (tail.some(line=>busy.test(line))) return 'busy'
   return 'idle'
 }
@@ -46,23 +48,43 @@ function interrupt() {
   return '\x1b'
 }
 
+// Quoted terminal output can contain its own ❯ rows. Only a prompt
+// immediately below Claude's divider starts the active input.
+function claudeStart(lines) {
+  return lines.findLastIndex((line,i)=>/^\s*❯/.test(line) && /^\s*[─━]{3,}/.test(lines[i-1] || ''))
+}
+
 function composer(cli, text) {
   const lines = text.trimEnd().split(/\r?\n/)
   const border = cli === 'claude' ? /^\s*[─━]{3,}/ : /^\s*[▀─]{3,}/
   const end = lines.findLastIndex(line=>border.test(line))
   if (end < 1 || lines.length - end > 7 || approval.test(lines.slice(end).join('\n'))) return
+  // A newer prompt below the box makes a historical echo ambiguous.
+  if (cli==='claude' && lines.slice(end+1).some(line=>/^\s*❯/.test(line))) return
   if (cli==='gemini' && !lines[end+1]?.includes('/model')) return
-  const start = lines.slice(0,end).findLastIndex((line,i)=>cli==='claude' ? /^\s*❯/.test(line) : geminiPrompt(lines,i,end))
+  const rows = lines.slice(0,end)
+  const start = cli==='claude' ? claudeStart(rows) : rows.findLastIndex((line,i)=>geminiPrompt(lines,i,end))
   if (start < 0 || !/^\s*[─━▄]{3,}/.test(lines[start-1] || '')) return
   if (cli==='gemini' && end===start+1 && prompts.gemini.test(lines[start])) return ''
   return lines.slice(start,end).join('\n').replace(/^\s*[❯>*]\s*/, '').trim()
 }
+const interruptedDraft = '打断后输入框仍有内容，未清空、未重发，请检查终端'
+const collapsedPaste = '粘贴内容已折叠，无法核对全文，未发送回车'
 const compact = s=>s.replace(/\s+/gu,'')
+// A visible draft can arm Enter, but only the receiving agent can attest
+// that the CLI actually handed it a new, direct human message.
+function humanDraft(cli,text) {
+  const draft = cli==='codex'
+    ? text.trimEnd().split(/\r?\n/).slice(-7).findLast(line=>/^\s*›/.test(line))?.replace(/^\s*›\s*/,'')
+    : composer(cli,text)
+  return !!draft && !/^(?:\/|\[Ekko · |\[Pasted text\b)/i.test(draft)
+}
 function matchesDraft(cli, text, expected) {
   if (!expected) return false
   const draft = composer(cli,text)
   if (!draft) return false
   if (cli === 'gemini' && draft === '[Pasted Text: ' + expected.length + ' chars]') return true
+  // A collapsed Claude chip reveals only line counts, not the pending text.
   return compact(draft) === compact(expected)
 }
 
@@ -81,11 +103,14 @@ class Driver {
     this.timeout = timeout
     this.frame = 'starting'
     this.manual = false
+    this.guard = null
+    this.inputEpoch = 0
     this.ended = false
   }
   get state() {
     if (this.ended) return 'closing'
     if (this.manual) return 'manual'
+    if (this.guard) return 'input_guard'
     if (this.pending) return this.pending.phase==='interrupt' ? 'interrupting' : 'submitting'
     return this.frame
   }
@@ -97,27 +122,68 @@ class Driver {
     clearTimeout(this.settle)
     return pending
   }
+  get detail() {
+    if (this.state === 'input_guard') return this.guard === 'release'
+      ? '等待交还后的空闲空框' : '输入保护中，自动投递已暂停'
+    if (this.state !== 'blocked') return ''
+    return this.blockedReason || '打开终端检查确认、登录或未识别的输入框'
+  }
   cancel(reason) {
     const pending = this.clear()
     if (!pending) return
     this.frame = 'blocked'
-    if (pending.phase !== 'submitted') pending.notify('failed',reason)
+    // Keep only the last delivery stage. Never expose terminal text in the roster.
+    const stages = {
+      interrupt: reason === interruptedDraft ? reason : '打断后未粘贴消息，请检查终端',
+      paste: reason === collapsedPaste ? reason : '未确认完整粘贴，未发送回车',
+      writing: '终端写入未确认，请检查后再操作',
+      submitted: '已发送回车，未确认开始，请先查看终端',
+    }
+    this.blockedReason = reason === '输入框需要确认' ? '终端正在等待确认，请检查终端' : stages[pending.phase]
+    if (pending.phase === 'submitted') pending.notify('unconfirmed', stages.submitted)
+    else pending.notify('failed',reason)
     this.changed()
   }
   input(data) {
     if (!data || this.ended) return
-    this.manual = true
-    if (!this.startupMenu || !/^(?:\x1b\[[AB]|\r)$/.test(data)) this.lastTask = null
+    this.inputEpoch++
+    const submit = data==='\r' && this.hasDraft && !this.pasting
+    this.hasDraft=false
+    for (const mark of data.matchAll(/\x1b\[20([01])~/g)) this.pasting=mark[1]==='0'
+    const menuKey = /^(?:\x1b\[[AB]|\r)+$/.test(data)
+    const startup = this.starting && (this.startupMenu || this.frame==='starting' || this.guard==='startup')
+    // A key on either display invalidates any outstanding handback.
+    if (startup && menuKey && (!this.guard || this.guard==='startup')) this.guard='startup'
+    else if (/^[\x08\x15\x7f]$/.test(data)) this.guard='erase'
+    else if ((!this.guard || this.guard==='menu') && menuKey && this.modal) this.guard='menu'
+    else if (submit) this.guard='sent'
+    else this.guard='editing'
+    this.blockedReason = ''
+    // A quick release must not paste or interrupt using the pre-input screen.
+    this.frame = 'blocked'
+    if (this.guard!=='startup') this.lastTask = null
     const pending = this.clear()
     this.write(data)
     this.changed()
     if (pending && pending.phase !== 'submitted') {
-      try { pending.notify('failed','手动接管') }
+      try { pending.notify('failed','输入保护') }
       catch (error) { console.warn('Ekko receipt:', error.message) }
     }
   }
+  confirmHumanTurn() {
+    if (this.ended || this.manual || this.guard!=='sent') return false
+    this.manual=true
+    this.guard=null
+    this.changed()
+    return true
+  }
   release() {
+    if (this.ended || (!this.manual && !this.guard)) return
     this.manual = false
+    this.inputEpoch++
+    this.guard = 'release'
+    this.hasDraft = false
+    this.frame = 'blocked'
     this.changed()
   }
   end() {
@@ -129,21 +195,29 @@ class Driver {
   screen(frame, text='') {
     if (this.ended) return
     const before = this.state
+    const modal = this.modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
+    if (modal && this.guard==='sent') this.guard='editing'
+    this.hasDraft = !this.manual && !modal && frame==='blocked' &&
+      (this.guard==='editing' || this.guard==='erase') && humanDraft(this.cli,text)
+    if (!modal && !this.manual && !this.pasting && (
+      (this.guard==='startup' && frame==='busy') ||
+      (frame==='idle' && ['release','erase','menu','startup'].includes(this.guard))
+    )) this.guard=null
     this.frame = frame
+    if (frame !== 'blocked') this.blockedReason = ''
     if (frame==='busy' || frame==='idle') this.starting = false
     this.startupMenu = this.starting && frame==='blocked' && text.includes('enter to confirm') && (
       (text.includes('Trust this folder?') && text.includes('Yes, I trust this folder')) ||
       (text.includes('WARNING: Claude Code running in Bypass Permissions mode') && text.includes('Yes, I accept')))
     const p = this.pending
     if (p && !this.manual) {
-      const modal = approval.test(text.trimEnd().split('\n').slice(-12).join('\n'))
       if (p.phase==='interrupt') {
         clearTimeout(this.settle)
         if (frame==='idle') {
           // Claude may paint an empty row before it restores the interrupted input.
           if(this.cli==='claude' && this.lastTask && !p.cleared) {
             this.settle=setTimeout(()=>{
-              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p,true)
+              if(this.pending===p && !this.manual && this.frame==='idle') this.submit(p)
             },120)
             this.settle.unref()
           } else this.submit(p)
@@ -154,10 +228,19 @@ class Driver {
             p.cleared = true
             this.write('\x03')
           } else if (composer(this.cli,text)) {
-            this.cancel('输入框有草稿或需要确认')
+            this.cancel(this.cli==='claude' ? interruptedDraft : '输入框有草稿或需要确认')
           }
         }
       } else if (p.phase==='paste') {
+        // Ignore approval words inside our own paste, but never submit through
+        // a prompt above the composer. The footer is checked by composer().
+        if (this.cli==='claude') {
+          const lines = text.trimEnd().split(/\r?\n/)
+          const start = claudeStart(lines)
+          // A wrapped paste can occupy the entire tail used by classify().
+          if (start < 0 ? modal : approval.test(lines.slice(0,start).slice(-12).join('\n')))
+            return this.cancel('输入框需要确认')
+        }
         if (matchesDraft(this.cli,text,p.text)) {
           if(this.cli==='claude') return this.commit(p,'\r')
           if (!this.enter) {
@@ -170,7 +253,13 @@ class Driver {
         } else {
           clearTimeout(this.enter)
           this.enter = null
-          if (modal || (frame==='blocked' && composer(this.cli,text))) this.cancel('无法确认粘贴内容')
+          // A repaint can expose only the beginning of our paste. Wait for
+          // the whole composer before sending Enter, keeping the original deadline.
+          const draft = frame==='blocked' && composer(this.cli,text)
+          if (this.cli==='claude' && draft && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/i.test(draft))
+            return this.cancel(collapsedPaste)
+          const partial = this.cli==='claude' && draft && compact(p.text).startsWith(compact(draft))
+          if (!partial && (modal || draft)) this.cancel('无法确认粘贴内容')
         }
       } else if (p.phase==='submitted' && frame==='busy') {
         this.clear()
@@ -190,8 +279,21 @@ class Driver {
       this.changed()
     })
   }
-  submit(p, verify=false) {
-    if (this.cli==='gemini' || verify) {
+  startDeadline(p) {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(()=>{
+      if (this.pending!==p) return
+      if (p.phase==='paste') return this.cancel('粘贴内容未确认，未发送回车')
+      if (p.phase==='writing') return this.cancel('等待写入确认超时，发送结果未知，请检查终端')
+      this.cancel('终端响应超时')
+    },this.timeout)
+    this.timer.unref()
+  }
+  submit(p) {
+    // Both CLIs can consume an inline Enter before the pasted text is ready.
+    if (this.cli==='gemini' || this.cli==='claude') {
+      // Only a new paste gets a fresh deadline. Redraws never extend it.
+      this.startDeadline(p)
       p.phase = 'paste'
       this.write(p.data.slice(0,-1))
     } else this.commit(p,p.data)
@@ -200,12 +302,12 @@ class Driver {
     const text = '[Ekko · ' + source + '] ' + body.replace(/\r\n/g,'\n')
     const data = paste(text)
     if (this.manual) return notify('failed','手动接管')
+    if (this.guard || this.hasDraft) return notify('failed','输入保护')
     if (this.pending) return notify('failed','上一条输入尚未生效')
     if (this.ended || !['idle','busy'].includes(this.frame)) return notify('failed','会话尚未就绪')
     const p = this.pending = {data,text,notify,phase:'interrupt'}
     this.enter = null
-    this.timer = setTimeout(()=>this.cancel('终端响应超时'),this.timeout)
-    this.timer.unref()
+    this.startDeadline(p)
     try {
       if (this.frame==='idle') this.submit(p)
       else {

@@ -15,6 +15,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo "skills\$skill\SKILL.md"),(Join-Path $repo 'LICENSE') -Destination $folder
         $script = if ($skill -eq 'ekko-init') { 'init.cjs' } else { 'ekko.cjs' }
         Copy-Item -LiteralPath (Join-Path $repo "skills\$skill\scripts\$script") -Destination (Join-Path $folder 'scripts')
+        if ($skill -eq 'ekko-chat') {
+            Copy-Item -LiteralPath (Join-Path $repo 'skills\ekko-chat\scripts\ekko-attach.cjs') -Destination (Join-Path $folder 'scripts')
+        }
         tar.exe -a -cf (Join-Path $release "$skill.zip") -C $stage $skill
         if ($LASTEXITCODE) { throw "Failed to package $skill" }
         $archives += "$skill.zip"
@@ -35,6 +38,9 @@ try {
         'node_modules\@xterm\addon-fit\LICENSE','node_modules\@xterm\addon-fit\lib\addon-fit.js',
         'node_modules\@xterm\addon-serialize\lib\addon-serialize.js'
     )
+    foreach ($pattern in 'transport\*.js','wrap-cli.cjs','transport\*.cjs') {
+        if (Test-Path -Path (Join-Path $extension $pattern)) { $files += $pattern }
+    }
     foreach ($package in @($manifest.dependencies.PSObject.Properties.Name) + '@lydell/node-pty-win32-x64') {
         $files += "node_modules\$package\package.json"
     }

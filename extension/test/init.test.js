@@ -133,7 +133,7 @@ test('only the verified bytes reach the installer and failed installation leaves
 
 test('download uses the pinned release and checks status before attempting installation', async t => {
   const { root, file } = project(t)
-  const base = 'https://github.com/yogsoth-ai/ekko/releases/download/v2.0.0/'
+  const base = 'https://github.com/yogsoth-ai/ekko/releases/download/v' + require('../package.json').version + '/'
   const request = url => {
     if (url === base + 'SHA256SUMS') return new Response(entry)
     if (url === base + asset) return new Response(bytes)
@@ -186,7 +186,7 @@ test('Windows CLI installs in an isolated profile with literal arguments and rep
         const vsix = args[args.indexOf('--install-extension') + 1]
         fs.writeFileSync(process.env.RECORD, JSON.stringify({ args, data: fs.readFileSync(vsix, 'utf8') }))
       } else if (args.includes('--version')) console.log('1.151.0\\nx\\nx64')
-      else if (args.includes('--list-extensions')) console.log('yogsoth-ai.ekko@2.0.0')
+      else if (args.includes('--list-extensions')) console.log('yogsoth-ai.ekko@2.1.0')
       else process.exit(3)
     `)
     const env = {
