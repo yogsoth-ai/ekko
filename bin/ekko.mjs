@@ -54,10 +54,24 @@ async function startAll(args) {
     return { provider: match[1], count }
   })
   const ids = []
+  // Limit simultaneous CLI startups and keep the original order even on partial failure.
+  const batch = []
+  async function collect() {
+    const results = await Promise.allSettled(batch.splice(0))
+    for (const result of results) {
+      if (result.status === 'fulfilled') ids.push(result.value)
+    }
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
+  }
   try {
     for (const { provider, count } of groups) {
-      for (let i = 0; i < count; i++) ids.push(await start(provider))
+      for (let i = 0; i < count; i++) {
+        batch.push(start(provider))
+        if (batch.length === 3) await collect()
+      }
     }
+    if (batch.length) await collect()
   } catch (err) {
     // A failed batch must not leave sessions whose IDs the caller never received.
     await Promise.all(ids.map(id => request(pipeFor(id), { stop: true })
