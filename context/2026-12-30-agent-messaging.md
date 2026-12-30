@@ -37,6 +37,8 @@ description: Record the live Ekko demonstration, the native message paths, and w
 
 第三轮里，Claude 明确回复“救援绳改系承重吊环后孩子和大人都已脱险”。用户能从这句话追溯到 Pi 的转述和 Codex 的更正。最后驾驶台向 Claude 和 Pi 转达了大副的口令“归帆”，三个终端都留给用户继续使用。
 
+用户手动关闭这三个终端后，`ekko --list` 恢复为空。随后用户在原终端继续打字，我在同一个窗口执行了 `ekko --start codex`。这次从发起命令到拿到会话 ID 用了 8.6 秒，列表里只新增了 `Ekko codex 2f578598`。用户确认启动过程“没有任何干扰”。
+
 ## 两条输入路径
 
 人照常在原版终端里输入。AI 调用 `ekko --send`，通过本机命名管道直达目标会话的适配器。两个入口共享同一段会话上下文。VS Code 扩展负责建立工作区范围、创建和关闭终端、维护运行中的会话列表。消息正文和回复直接在 CLI 与适配器之间传递。
