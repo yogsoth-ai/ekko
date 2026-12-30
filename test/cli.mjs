@@ -89,6 +89,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
         const id = forceId || randomUUID()
         const terminal = {
           options, id,
+          disconnect() { peer.destroy() },
           dispose() {
             terminals.delete(terminal)
             exited(terminal)
@@ -165,6 +166,13 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   await stalled
   assert.equal(terminals.size, 0)
   await assert.rejects(ekko('--send', 'hi', '--to', id), /Not running/)
+  const detachedId = (await ekko('--start', 'pi')).stdout.trim()
+  const [native] = terminals.keys()
+  native.disconnect()
+  await assert.rejects(ekko('--send', 'hi', '--to', detachedId), /Not running/)
+  assert.ok(!(await ekko('--list')).stdout.includes(detachedId))
+  assert.equal(terminals.size, 1)
+  native.dispose()
   host.dispose()
   await assert.rejects(ekko('--start', 'cc'), /No Ekko terminal host/)
 })

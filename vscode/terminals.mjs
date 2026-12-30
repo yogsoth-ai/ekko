@@ -53,7 +53,7 @@ export function serve(vscode, root) {
     const listener = createServer()
     const entry = { close }
     let terminal, peer, server
-    let disposed = false
+    let disposed = false, claimed = false
     const cancel = new AbortController()
     const exited = new Promise(resolve => {
       entry.exited = () => {
@@ -76,6 +76,12 @@ export function serve(vscode, root) {
     }
     const timeout = setTimeout(() => close(), 60000)
     const abandon = () => close()
+    function disconnected() {
+      if (disposed) return
+      // A failed adapter or a native session switch must not kill a user's open TUI.
+      if (claimed) terminals.delete(terminal)
+      close(!claimed)
+    }
     receipt.once('close', abandon)
     try {
       await once(listener.listen(bridge), 'listening', { signal: cancel.signal })
@@ -85,9 +91,9 @@ export function serve(vscode, root) {
       peer = connected
       listener.close()
       peer.on('error', () => peer.destroy())
-      peer.once('close', abandon)
+      peer.once('close', disconnected)
       const input = createInterface({ input: peer })
-      input.on('error', abandon)
+      input.on('error', disconnected)
       const [hello] = await once(input, 'line', { signal: cancel.signal })
       const { sessionId, error } = JSON.parse(hello)
       if (error) throw Error(error)
@@ -102,7 +108,8 @@ export function serve(vscode, root) {
       clearTimeout(timeout)
       entry.row = { provider, sessionId, terminalId }
       receipt.once('data', ack => {
-        if (ack.toString() === '1') receipt.off('close', abandon)
+        claimed = ack.toString() === '1'
+        if (claimed) receipt.off('close', abandon)
         receipt.end()
       })
       receipt.write(JSON.stringify({ reply: sessionId }) + '\n')
