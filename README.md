@@ -1,44 +1,43 @@
 # Ekko
 
-用名字启动 Codex、Claude Code 或 Pi，直接发消息并收到回复。
-
-## 安装
-
-需要 Windows、Node.js 22+ 和已登录的对应 CLI。在这个仓库的根目录运行一次。
-
-```powershell
-npm run setup
-```
-
-这会把本地包 `@yogsoth-ai/ekko` 安装到 npm 全局目录，并为 Windows PowerShell 配置 Ekko 自己的入口。安装的是独立副本，更新后重新运行同一命令即可。卸载用 `npm uninstall -g @yogsoth-ai/ekko`。
+通过原生会话 ID 向 Codex、Claude Code 和 Pi 发消息。需要 Windows、Node.js 22+ 和已配置好的对应 CLI。
 
 ## 用法
 
-打开任意 PowerShell 窗口。
+在 PowerShell 里启动一个会话。`--start` 只输出 UUID，直接存进变量即可。
 
 ```powershell
-ekko --start Atlas
-ekko --send '你好，请用一句话介绍自己。' --to Atlas
-ekko --close Atlas
+$id = ekko --start cc
+ekko --send '你好' --to $id
+ekko --close $id
 ```
 
-默认启动 Codex。只有启动时需要选 Agent。
+可以在同一条命令里启动多种 Agent。下面的命令按顺序返回两个 Codex、一个 Claude Code 和三个 Pi 的 ID，每行一个。
 
 ```powershell
-ekko --start Nova --agent claude
-ekko --start Reed --agent pi
-ekko --send '用一句话解释事件循环。' --to Nova Reed
-ekko --close Nova
-ekko --close Reed
+$ids = @(ekko --start codex:2 cc pi:3)
+$ids
+ekko --send '只回复 OK' --to $ids[0]
+ekko --send '你擅长什么？' --to @ids
+ekko --close @ids
 ```
 
-- 同一 Windows 用户的会话名区分大小写，跨终端和目录可用。名字包含空格时加引号。不同 Agent 也不能重名。
-- `--send` 等待回复。指定多个名字时，每位收到同一条消息，回复标有名字。重名只发一次。任一目标失败时退出码为非零，其他回复仍会显示。
-- 会话在启动目录后台运行。每个会话按顺序处理消息，直到 `--close`。关闭会取消排队的请求并丢弃上下文。普通终端里独立打开的 CLI 不会自动接入。
-- 三端分别使用 Codex App Server、Claude Code Stream JSON 和 Pi RPC。Codex 使用只读沙箱，Claude 和 Pi 禁用工具。消息不经过模拟按键，也不需要 VS Code。
+- 类型只接受 `codex`、`cc`、`pi`。数量是正整数，省略时为 1，`cc:2` 和 `cc: 2` 都可以。中途启动失败会关闭本批新开的会话。
+- 发送和关闭都可以直接填写完整 ID。一次指定多个 ID 时用空格分隔，重复 ID 只处理一次。群发回复按到达顺序显示，附带对应 ID。任何目标失败时命令返回非零退出码。
+- 同一 Windows 用户在其他终端和目录也能用 ID 访问这些会话。会话在启动目录后台运行，直到 `--close`。关闭会取消排队请求并丢弃上下文。Ekko 只管理自己启动的会话。
 
-## 验证
+## ID 从哪里来
 
-在源码目录运行 `npm test`，用本地回显程序验证命令参数、重名、收发和关闭，不调用模型。
+| 启动参数 | 原生协议 | ID 来源 |
+| --- | --- | --- |
+| `codex` | Codex App Server | `thread/start` 返回的 `thread.id` |
+| `cc` | Claude Code Stream JSON | 通过 `--session-id` 指定 UUID，收到回复时核对 `session_id` |
+| `pi` | Pi RPC | `get_state` 返回的 `sessionId` |
 
-安装后运行 `npm run check:live`。它会启动三个临时会话，验证每个会话独立记住自己的口令，最后关闭会话。共调用模型六次，会消耗模型额度。
+Ekko 根据当前用户和 UUID 直接计算 Windows 命名管道地址，无需注册表、名称或持久化信箱。Codex 使用只读沙箱，Claude Code 和 Pi 禁用工具。
+
+## 安装和验证
+
+在源码目录运行 `npm run setup`，安装或更新全局命令。安装的是独立副本，包含 Windows PowerShell 兼容入口。卸载用 `npm uninstall -g @yogsoth-ai/ekko`。
+
+`npm test` 使用本地回显程序，不调用模型。`npm run check:live` 通过已安装的命令启动三种 CLI，验证独立上下文并关闭测试会话，会消耗六次模型调用额度。
