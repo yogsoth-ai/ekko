@@ -8,9 +8,10 @@ import { attach } from './bridge.mjs'
 const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
 const token = randomBytes(32).toString('hex')
 const digest = createHash('sha256').update(token).digest('hex')
+// Inherit the VS Code console so closing its tab also closes the app server on Windows.
 const server = spawn(shell, ['-NoProfile', '-Command',
   'codex app-server --listen ws://127.0.0.1:0 --ws-auth capability-token --ws-token-sha256 ' + digest
-], { windowsHide: true })
+])
 let tui, ws, bridge, stopped
 function stop() {
   if (stopped) return

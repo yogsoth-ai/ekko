@@ -33,12 +33,15 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
     env.EKKO_PI = join(import.meta.dirname, 'pi.mjs')
     command = 'pi -e $env:EKKO_PI'
   } else if (provider === 'cc') {
+    // Avoid a detached npm update check for every terminal in a batch.
+    env.DISABLE_AUTOUPDATER = '1'
     const hook = { type: 'command', command: 'node', args: [join(import.meta.dirname, 'claude.mjs')] }
     const events = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt']
     const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [hook] }]]))
     // The inbox remains a child of Claude for the session, with its own scoped credentials.
     hooks.SessionStart[0].hooks = [{ ...hook, async: true, timeout: 604800 }]
-    env.EKKO_SETTINGS = JSON.stringify({ hooks }).replaceAll('"', '\\"')
+    // Windows PowerShell 5.1 can split even quoted JSON at spaces in an npm path.
+    env.EKKO_SETTINGS = JSON.stringify({ hooks }).replaceAll(' ', '\\u0020').replaceAll('"', '\\"')
     env.EKKO_SESSION_ID = randomUUID()
     command = 'claude --session-id $env:EKKO_SESSION_ID --settings $env:EKKO_SETTINGS'
   } else {
