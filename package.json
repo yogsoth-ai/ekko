@@ -20,6 +20,7 @@
   "files": [
     "app/live.js",
     "app/media/live.js",
+    "app/media/mentions.js",
     "app/media/chat.css",
     "app/media/live.css",
     "bin/ekko.mjs",

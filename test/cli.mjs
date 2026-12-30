@@ -73,12 +73,47 @@ test('full IDs require the right workspace and only managed sends reach the obse
   assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, from, reply: 'reply ' + body })
 })
 
+test('user posts use the Ekko pipes, reject an outdated audience and report each result separately', async t => {
+  const scope = randomUUID()
+  const rows = ['codex', 'cc', 'pi'].map(provider => ({ provider, sessionId: randomUUID(), terminalId: randomUUID() }))
+  const [a, b, c] = rows.map(row => row.sessionId)
+  const received = []
+  let state
+  const { observe, send } = channel(value => { state = value }, scope)
+  for (const id of [a, b, c]) {
+    const target = requests(({ text }, client) => {
+      received.push([id, text])
+      client.end(JSON.stringify(id === b ? { error: 'busy' } : { reply: 'ok' }))
+    })
+    await once(target.listen(pipeFor(scope, id)), 'listening')
+    t.after(() => target.close())
+  }
+  observe(rows)
+  assert.throws(() => send({ text: '@unknown hello', to: [a] }))
+  assert.throws(() => send({ text: '@pi hello', to: [a] }))
+  assert.throws(() => send({ text: 'hello', to: [a, b] }))
+  assert.equal(state.messages.length, 0)
+  const text = '@Pi @Claude 保留 "引号"\n第二行 $100 & |'
+  await send({ text, to: [c, b] })
+  assert.deepEqual(received.sort(), [[c, text], [b, text]].sort())
+  assert.equal(state.messages.length, 3)
+  assert.equal(state.messages[0].author, '你')
+  assert.equal(state.messages[0].body, text)
+  assert.deepEqual(state.messages[0].to, [state.agents[2].name, state.agents[1].name])
+  assert.ok(state.messages.some(row => row.failed && row.body.includes('busy')))
+  assert.ok(state.messages.some(row => row.body === 'ok' && row.to[0] === '你'))
+  await send({ text: 'all', to: [a, b, c] })
+  assert.equal(state.messages.length, 7)
+  assert.equal(state.messages[3].broadcast, true)
+  assert.deepEqual(received.slice(2).map(([id]) => id).sort(), [a, b, c].sort())
+})
+
 test('a slow answer still reaches its sender after the question scrolls out of memory', () => {
   const sender = { provider: 'pi', terminalId: randomUUID(), sessionId: randomUUID() }
   const receiver = { provider: 'cc', terminalId: randomUUID(), sessionId: randomUUID() }
   const rows = [sender, receiver]
   let state
-  const observe = channel(value => { state = value })
+  const { observe } = channel(value => { state = value })
   const question = { id: randomUUID(), from: sender.terminalId, to: [receiver.sessionId], text: 'hello' }
   observe(rows)
   observe(rows, receiver, { ...question, from: randomUUID() })
@@ -167,7 +202,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
     }
   }
   let state
-  const host = serve(vscode, scope, channel(snapshot => { state = snapshot }))
+  const host = serve(vscode, scope, channel(snapshot => { state = snapshot }, scope).observe)
   t.after(() => {
     host.dispose()
     rmdirSync(cwd)
@@ -286,7 +321,7 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
     active: async () => true, ask: async text => 'answer ' + text
   })
   let state
-  const host = serve(vscode, scope, channel(next => { state = next }), native)
+  const host = serve(vscode, scope, channel(next => { state = next }, scope).observe, native)
   t.after(() => host.dispose())
   await assert.rejects(ekko('--attach', randomUUID()), /outside this VS Code workspace/)
   await ekko('--attach', pi)
@@ -352,7 +387,7 @@ test('native Claude and Pi can initiate without an inbox, and Pi can gain one wi
     Uri: { file: path => ({ fsPath: path }) },
     workspace: { getWorkspaceFolder: uri => uri.fsPath === cwd ? {} : undefined },
     window: { onDidCloseTerminal: () => ({ dispose() {} }) }
-  }, scope, channel(snapshot => { state = snapshot }))
+  }, scope, channel(snapshot => { state = snapshot }, scope).observe)
   t.after(() => {
     host.dispose()
     inbox?.close()

@@ -3,7 +3,7 @@ const { existsSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const vscode = require('vscode')
 
-function liveChat() {
+function liveChat(channel, scope) {
   const app = vscode.Uri.file(join(__dirname, '../app'))
   const command = 'ekko.openLiveChat'
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left)
@@ -18,6 +18,10 @@ function liveChat() {
       panel.webview.postMessage({ type: 'state', project: vscode.workspace.name, ...state })
     }
   }
+  const { observe, send } = channel(next => {
+    state = next
+    refresh()
+  }, scope)
   const open = vscode.commands.registerCommand(command, () => {
     if (panel?.visible) return
     if (panel) return panel.reveal(undefined, true)
@@ -28,14 +32,18 @@ function liveChat() {
     panel.onDidChangeViewState(refresh)
     panel.webview.onDidReceiveMessage(message => {
       if (message?.type === 'ready') refresh()
+      if (message?.type !== 'send') return
+      try {
+        send(message).catch(err => console.error('Ekko reply:', err))
+        panel.webview.postMessage({ type: 'accepted' })
+      } catch (err) {
+        panel.webview.postMessage({ type: 'rejected', error: err.message })
+      }
     })
     panel.webview.html = require('../app/live.js').render(panel.webview, app)
   })
   return {
-    update(next) {
-      state = next
-      refresh()
-    },
+    observe,
     dispose() {
       panel?.dispose()
       open.dispose()
@@ -61,8 +69,8 @@ exports.activate = async context => {
   const { channel } = await import('./channel.mjs')
   // One live workspace can contain multiple folders, even folders shared with other windows.
   const scope = randomUUID()
-  const chat = liveChat()
-  const host = serve(vscode, scope, channel(chat.update))
+  const chat = liveChat(channel, scope)
+  const host = serve(vscode, scope, chat.observe)
   context.subscriptions.push(chat, host)
   const log = vscode.window.createOutputChannel('Ekko Terminals', { log: true })
   context.subscriptions.push(log)

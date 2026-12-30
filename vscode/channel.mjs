@@ -1,4 +1,6 @@
-import { uuid } from './pipe.mjs'
+import { randomUUID } from 'node:crypto'
+import { recipients } from '../app/media/mentions.js'
+import { pipeFor, request, uuid } from './pipe.mjs'
 
 const labels = { codex: 'Codex', cc: 'Claude', pi: 'Pi' }
 
@@ -7,9 +9,16 @@ function name(row) {
   return labels[row.provider] + ' · ' + row.sessionId.slice(-8)
 }
 
-export function channel(publish) {
+export function channel(publish, scope) {
   const messages = new Map()
-  return (rows, receiver, event) => {
+  let agents = []
+  const refresh = () => publish({ agents, messages: [...messages.values()] })
+  function append(message) {
+    messages.set(message.id, { stamp: Date.now(), ...message })
+    if (messages.size > 200) messages.delete(messages.keys().next().value)
+    refresh()
+  }
+  function observe(rows, receiver, event) {
     if (receiver) {
       if (!uuid.test(event?.id)) return
       const reply = typeof event.reply === 'string'
@@ -29,10 +38,31 @@ export function channel(publish) {
         author = name(sender)
         to = event.to.map(id => rows.find(row => row.sessionId === id)).filter(Boolean).map(name)
       }
-      messages.set(id, { id, stamp: Date.now(), author, to, body })
-      if (messages.size > 200) messages.delete(messages.keys().next().value)
+      return append({ id, author, to, body })
     }
-    const agents = rows.map(row => ({ id: row.sessionId, name: name(row), outbound: row.outbound }))
-    publish({ agents, messages: [...messages.values()] })
+    agents = rows.map(row => ({ id: row.sessionId, name: name(row), outbound: row.outbound }))
+    refresh()
   }
+
+  function send({ text, to }) {
+    if (typeof text !== 'string' || !text.trim()) throw Error('请输入消息')
+    const route = recipients(text, agents)
+    if (!Array.isArray(to) || to.length !== route.to.length || route.to.some((id, i) => id !== to[i])) {
+      throw Error('成员已变化，请核对收件人后重试')
+    }
+    const targets = to.map(id => agents.find(a => a.id === id))
+    const id = randomUUID()
+    append({ id, author: '你', to: targets.map(a => a.name), body: text, broadcast: route.broadcast })
+    return Promise.all(targets.map(async agent => {
+      const replyId = id + '/' + agent.id
+      try {
+        const body = await request(pipeFor(scope, agent.id), { text })
+        append({ id: replyId, author: agent.name, to: ['你'], body })
+      } catch (err) {
+        const body = err.code === 'ENOENT' ? '会话已离线' : err.message
+        append({ id: replyId, author: 'Ekko', to: [agent.name], body, failed: true })
+      }
+    }))
+  }
+  return { observe, send }
 }

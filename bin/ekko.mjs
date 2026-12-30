@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { ownerPipe, pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
+import { ownerPipe, pipeFor, readReply, request, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
 let scope = process.env.EKKO_WORKSPACE_ID
 const native = process.env.PI_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
@@ -15,19 +15,6 @@ const usage = [
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
 ].join('\n')
-
-async function readReply(socket) {
-  socket.setEncoding('utf8')
-  let body = ''
-  for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
-    body += chunk
-    if (body.endsWith('\n')) break
-  }
-  if (!body) throw Error('Session disconnected before replying')
-  const { reply, error } = JSON.parse(body)
-  if (error) throw Error(error)
-  return reply
-}
 
 async function workspace() {
   const socket = connect(workspacePipe(scope))
@@ -124,12 +111,6 @@ async function startAll(args) {
     for (const { socket } of sessions) socket.destroy()
     throw err
   }
-}
-
-function request(pipe, payload) {
-  // Windows named pipes cannot half-close. Keep the pipe open for the reply.
-  const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
-  return readReply(socket)
 }
 
 async function deliver(ids, payload) {
