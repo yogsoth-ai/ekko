@@ -1,13 +1,53 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { promisify } from 'node:util'
+import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
+
+test('list only this workspace and resolve unique session prefixes before delivery', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'ekko workspace '))
+  const cwd = mkdtempSync(join(root, 'child '))
+  const ekko = (...args) => promisify(execFile)(process.execPath, [entry, ...args], { cwd, windowsHide: true })
+  const sessionId = randomUUID()
+  const sibling = sessionId.slice(0, 9) + (sessionId[9] === '0' ? '1' : '0') + sessionId.slice(10)
+  const rows = [
+    { provider: 'pi', sessionId, terminalId: randomUUID() },
+    { provider: 'cc', sessionId: sibling, terminalId: randomUUID() }
+  ]
+  const host = createServer(s => s.once('data', data => {
+    assert.deepEqual(JSON.parse(data), { list: true })
+    s.end(JSON.stringify({ reply: rows }))
+  }))
+  let sends = 0
+  const agent = createServer(s => s.once('data', data => {
+    sends++
+    s.end(JSON.stringify({ reply: JSON.parse(data).text }))
+  }))
+  t.after(() => {
+    host.close()
+    agent.close()
+    rmdirSync(cwd)
+    rmdirSync(root)
+  })
+  await once(host.listen(workspacePipe(root)), 'listening')
+  await once(agent.listen(pipeFor(sessionId)), 'listening')
+  const listed = (await ekko('--list')).stdout.trim().split(/\r?\n/).slice(1)
+  assert.deepEqual(listed, rows.map(row => Object.values(row).join('\t')))
+  await assert.rejects(ekko('--close', sessionId, sessionId.slice(0, 8)), /Ambiguous/)
+  await assert.rejects(ekko('--send', 'x', '--to', sessionId, rows[0].terminalId.slice(0, 19)), /No session/)
+  assert.equal(sends, 0)
+  const sent = await ekko('--send', '你好', '--to', sessionId.slice(0, 11).toUpperCase(), sessionId)
+  assert.equal(sent.stdout.trim(), '你好')
+  assert.equal(sends, 1)
+})
 
 test('route by native ID without calling a model', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ekko test '))

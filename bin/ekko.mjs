@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { resolve } from 'node:path'
-import { pipeFor } from '../lib/pipe.mjs'
+import { dirname, resolve } from 'node:path'
+import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
 const usage = [
   'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
+  'ekko --list',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
 ].join('\n')
@@ -24,6 +25,48 @@ async function readReply(socket) {
   const { reply, error } = JSON.parse(body)
   if (error) throw Error(error)
   return reply
+}
+
+async function workspace() {
+  for (let root = process.cwd(); ; root = dirname(root)) {
+    const socket = connect(workspacePipe(root))
+    try {
+      await once(socket, 'connect')
+      return socket
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
+    }
+    if (root === dirname(root)) throw Error('No Ekko terminal host in this VS Code workspace')
+  }
+}
+
+async function list() {
+  const socket = await workspace()
+  socket.write('{"list":true}\n')
+  try {
+    return await readReply(socket)
+  } finally {
+    socket.destroy()
+  }
+}
+
+async function resolveIds(ids) {
+  let sessions
+  const targets = new Set()
+  for (const input of ids) {
+    const id = input.toLowerCase()
+    if (uuid.test(id)) {
+      targets.add(id)
+      continue
+    }
+    if (!/^[a-f0-9][a-f0-9-]{3,34}$/.test(id)) throw Error('Expected a session UUID or prefix: ' + input)
+    sessions ??= await list()
+    const matches = sessions.filter(row => row.sessionId.startsWith(id))
+    if (!matches.length) throw Error('No session matches ' + input)
+    if (matches.length > 1) throw Error('Ambiguous session prefix ' + input + '. Use a longer ID.')
+    targets.add(matches[0].sessionId)
+  }
+  return [...targets]
 }
 
 async function start(provider) {
@@ -100,8 +143,8 @@ function request(pipe, payload) {
 async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
-  const unique = new Set(ids.map(id => id.toLowerCase()))
-  const targets = [...unique].map(id => ({ id, pipe: pipeFor(id) }))
+  const unique = await resolveIds(ids)
+  const targets = unique.map(id => ({ id, pipe: pipeFor(id) }))
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '
     try {
@@ -121,6 +164,10 @@ try {
     console.log(usage)
   } else if (action === '--start') {
     await startAll(args)
+  } else if (action === '--list' && !args.length) {
+    const rows = await list()
+    console.log('AGENT\tSESSION UUID                        \tTERMINAL UUID')
+    for (const { provider, sessionId, terminalId } of rows) console.log([provider, sessionId, terminalId].join('\t'))
   } else if (action === '--close') {
     await deliver(args, { stop: true })
   } else if (action === '--send' && args[0]?.trim() && args[1] === '--to') {

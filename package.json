@@ -15,6 +15,7 @@
   "files": [
     "bin/ekko.mjs",
     "lib/*.mjs",
+    "vscode/*.mjs",
     "scripts/*.ps1",
     "test/cli.mjs"
   ],
