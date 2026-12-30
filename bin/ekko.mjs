@@ -1,21 +1,16 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { connect, createServer } from 'node:net'
-import { homedir } from 'node:os'
 import { resolve } from 'node:path'
+import { pipeFor } from '../lib/pipe.mjs'
 
 const usage = [
-  'ekko --start <name> [--agent codex|claude|pi]  (default: codex)',
-  'ekko --send <message> --to <name> [<name> ...]',
-  'ekko --close <name>'
+  'ekko --start <codex|cc|pi>',
+  'ekko --send <message> --to <id> [<id> ...]',
+  'ekko --close <id> [<id> ...]'
 ].join('\n')
-
-function pipeFor(name) {
-  const key = JSON.stringify([homedir(), name])
-  return '\\\\.\\pipe\\ekko-' + createHash('sha256').update(key).digest('hex')
-}
 
 async function readReply(socket) {
   socket.setEncoding('utf8')
@@ -27,7 +22,7 @@ async function readReply(socket) {
   return reply
 }
 
-async function start(name, provider) {
+async function start(provider) {
   // A detached Node child can keep the caller's redirected stdout open on Windows.
   const receipt = '\\\\.\\pipe\\ekko-start-' + randomUUID()
   const server = createServer()
@@ -37,7 +32,7 @@ async function start(name, provider) {
       ...process.env,
       EKKO_NODE: process.execPath,
       EKKO_START: '"' + resolve(import.meta.dirname, '../lib/host.mjs') + '"',
-      EKKO_SESSION: JSON.stringify({ provider, name, pipe: pipeFor(name), receipt })
+      EKKO_SESSION: JSON.stringify({ provider, receipt })
     }
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Start-Process -WindowStyle Hidden -FilePath $env:EKKO_NODE -ArgumentList $env:EKKO_START -ErrorAction Stop'
@@ -49,40 +44,40 @@ async function start(name, provider) {
   }
 }
 
-async function request(name, payload) {
+function request(pipe, payload) {
   // Windows named pipes cannot half-close. Keep the pipe open for the reply.
-  const socket = connect(pipeFor(name), () => socket.write(JSON.stringify(payload) + '\n'))
-  try {
-    return await readReply(socket)
-  } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') throw Error('Not running: ' + name)
-    throw err
-  }
+  const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
+  return readReply(socket)
 }
 
-const [action, value, option, ...args] = process.argv.slice(2)
-const validName = name => name?.trim() && !name.startsWith('-')
+async function deliver(ids, payload) {
+  if (!ids.length) throw Error(usage)
+  // Validate the full list before sending anything.
+  const unique = new Set(ids.map(id => id.toLowerCase()))
+  const targets = [...unique].map(id => ({ id, pipe: pipeFor(id) }))
+  await Promise.all(targets.map(async ({ id, pipe }) => {
+    const label = '[' + id + '] '
+    try {
+      const reply = await request(pipe, payload)
+      console.log(targets.length > 1 && !payload.stop ? label + reply : reply)
+    } catch (err) {
+      const missing = err.code === 'ENOENT' || err.code === 'ECONNREFUSED'
+      console.error(label + (missing ? 'Not running' : err.message))
+      process.exitCode = 1
+    }
+  }))
+}
+
+const [action, ...args] = process.argv.slice(2)
 try {
   if (!action || action === '--help') {
     console.log(usage)
-  } else if (action === '--start' && validName(value)) {
-    if (option !== undefined && (option !== '--agent' || args.length !== 1 || !['codex', 'claude', 'pi'].includes(args[0]))) {
-      throw Error(usage)
-    }
-    console.log(await start(value, args[0] ?? 'codex'))
-  } else if (action === '--close' && validName(value) && option === undefined) {
-    console.log(await request(value, { stop: true }))
-  } else if (action === '--send' && value?.trim() && option === '--to' && args.length && args.every(validName)) {
-    const names = [...new Set(args)]
-    await Promise.all(names.map(async name => {
-      const prefix = names.length > 1 ? '[' + name + '] ' : ''
-      try {
-        console.log(prefix + await request(name, { text: value }))
-      } catch (err) {
-        console.error(prefix + err.message)
-        process.exitCode = 1
-      }
-    }))
+  } else if (action === '--start' && args.length === 1 && ['codex', 'cc', 'pi'].includes(args[0])) {
+    console.log(await start(args[0]))
+  } else if (action === '--close') {
+    await deliver(args, { stop: true })
+  } else if (action === '--send' && args[0]?.trim() && args[1] === '--to') {
+    await deliver(args.slice(2), { text: args[0] })
   } else {
     throw Error(usage)
   }

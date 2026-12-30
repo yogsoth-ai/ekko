@@ -8,10 +8,9 @@ import test from 'node:test'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 
-test('route by name without calling a model', t => {
+test('route by native ID without calling a model', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ekko test '))
-  const name = '临时会话 ' + randomUUID()
-  let running = false
+  let id
   // Only the local echo program and Windows tools are visible to the host.
   const system = join(process.env.SystemRoot, 'System32')
   const env = { ...process.env, PATH: [cwd, system, join(system, 'WindowsPowerShell/v1.0')].join(';') }
@@ -33,28 +32,28 @@ test('route by name without calling a model', t => {
     })
   `)
   t.after(() => {
-    if (running) ekko('--close', name)
+    if (id) ekko('--close', id)
     unlinkSync(echo)
     unlinkSync(shim)
     rmdirSync(cwd)
   })
 
   const absent = randomUUID()
-  for (const args of [['--start'], ['--start', name, '--agent', 'unknown'], ['--send', 'msg', '--to'], ['--close', name, absent]]) {
+  for (const args of [['--start'], ['--start', 'Atlas'], ['--start', 'claude'], ['--send', 'msg', '--to'], ['--close', 'Atlas']]) {
     assert.equal(ekko(...args).code, 1)
   }
-  const start = ekko('--start', name, '--agent', 'claude')
+  const start = ekko('--start', 'cc')
   assert.equal(start.code, 0, start.err)
-  running = true
-  assert.match(ekko('--start', name).err, /Already running/)
+  id = start.out
+  assert.match(id, /^[a-f0-9-]{36}$/)
   const text = '中文 "quoted" & $100\n第二行'
-  assert.deepEqual(ekko('--send', text, '--to', name), { code: 0, out: text, err: '' })
+  assert.deepEqual(ekko('--send', text, '--to', id), { code: 0, out: text, err: '' })
 
-  const partial = ekko('--send', 'hello', '--to', name, absent, name)
+  const partial = ekko('--send', 'hello', '--to', id, absent, id.toUpperCase())
   assert.equal(partial.code, 1)
-  assert.equal(partial.out, '[' + name + '] hello')
+  assert.equal(partial.out, '[' + id + '] hello')
   assert.match(partial.err, /Not running/)
-  assert.equal(ekko('--close', name).code, 0)
-  running = false
-  assert.match(ekko('--send', 'hi', '--to', name).err, /Not running/)
+  assert.equal(ekko('--close', id).code, 0)
+  assert.match(ekko('--send', 'hi', '--to', id).err, /Not running/)
+  id = undefined
 })
