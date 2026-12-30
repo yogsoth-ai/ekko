@@ -3,24 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { join, relative, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
-import { pipeFor, workspacePipe } from './pipe.mjs'
-
-function requests(handle) {
-  return createServer(socket => {
-    socket.on('error', () => socket.destroy())
-    const input = createInterface({ input: socket })
-    input.on('error', () => socket.destroy())
-    input.once('line', async line => {
-      input.close()
-      socket.resume()
-      try {
-        await handle(JSON.parse(line), socket)
-      } catch (error) {
-        socket.end(JSON.stringify({ error: error.message }))
-      }
-    })
-  })
-}
+import { pipeFor, workspacePipe, requests } from './pipe.mjs'
 
 function terminalOptions(vscode, provider, cwd, terminalId, bridge) {
   const env = {
@@ -69,8 +52,7 @@ export function serve(vscode, root) {
     const bridge = '\\\\.\\pipe\\ekko-bridge-' + randomUUID()
     const listener = createServer()
     const entry = { close }
-    const clients = new Set()
-    let terminal, peer, server, current
+    let terminal, peer, server
     let disposed = false
     const cancel = new AbortController()
     function close(dispose = true) {
@@ -82,7 +64,7 @@ export function serve(vscode, root) {
       listener.close()
       server?.close()
       peer?.destroy()
-      for (const client of clients) client.end(JSON.stringify({ error: 'Session closed' }))
+      if (entry.row && !receipt.writableEnded) receipt.destroy()
       if (dispose) terminal?.dispose()
     }
     const timeout = setTimeout(() => close(), 60000)
@@ -100,37 +82,13 @@ export function serve(vscode, root) {
       const input = createInterface({ input: peer })
       input.on('error', abandon)
       const [hello] = await once(input, 'line', { signal: cancel.signal })
-      const { sessionId } = JSON.parse(hello)
-      const address = pipeFor(sessionId)
-      const queue = []
-      function next() {
-        if (current || disposed) return
-        while (queue.length) {
-          const { client, text } = queue.shift()
-          if (client.destroyed) continue
-          current = client
-          peer.write(JSON.stringify({ text }) + '\n')
-          break
-        }
-      }
-      input.on('line', line => {
-        if (!current) return
-        clients.delete(current)
-        current.end(line)
-        current = undefined
-        next()
-      })
-      server = requests(({ stop, text }, client) => {
-        if (stop === true) {
-          close()
-          client.end(JSON.stringify({ reply: 'Closed ' + sessionId }))
-          return
-        }
-        if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
-        if (disposed) throw Error('Session closed')
-        clients.add(client)
-        queue.push({ client, text })
-        next()
+      const { sessionId, error } = JSON.parse(hello)
+      if (error) throw Error(error)
+      const address = pipeFor(sessionId, 'close')
+      server = requests(({ stop }, client) => {
+        if (stop !== true) throw Error('Expected close')
+        close()
+        client.end(JSON.stringify({ reply: 'Closed ' + sessionId }))
       })
       await once(server.listen(address), 'listening', { signal: cancel.signal })
       clearTimeout(timeout)

@@ -132,7 +132,7 @@ async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
-  const targets = unique.map(id => ({ id, pipe: pipeFor(id) }))
+  const targets = unique.map(id => ({ id, pipe: pipeFor(id, payload.stop ? 'close' : 'session') }))
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '
     try {

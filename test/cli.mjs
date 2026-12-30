@@ -14,6 +14,29 @@ import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 
+test('a full-ID send reaches the native adapter without a workspace or editor relay', async t => {
+  const id = randomUUID()
+  const address = '\\\\.\\pipe\\ekko-test-' + randomUUID()
+  const control = createServer()
+  await once(control.listen(address), 'listening')
+  const connected = once(control, 'connection')
+  const application = attach(address, id, async text => 'reply ' + text)
+  const [peer] = await connected
+  const [ready] = await once(peer, 'data')
+  assert.deepEqual(JSON.parse(ready), { sessionId: id })
+  let received = ''
+  peer.on('data', chunk => { received += chunk })
+  t.after(() => {
+    application.destroy()
+    peer.destroy()
+    control.close()
+  })
+  const result = await promisify(execFile)(process.execPath, [entry, '--send', 'hello', '--to', id],
+    { cwd: tmpdir(), windowsHide: true, timeout: 4000 })
+  assert.equal(result.stdout.trim(), 'reply hello')
+  assert.equal(received, '')
+})
+
 test('list only this workspace and resolve unique session prefixes before delivery', async t => {
   const root = mkdtempSync(join(tmpdir(), 'ekko workspace '))
   const cwd = mkdtempSync(join(root, 'child '))
