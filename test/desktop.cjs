@@ -12,6 +12,7 @@ const repo = path.resolve(__dirname, '..')
 const powershell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
 
 async function launch() {
+  const preview = process.argv.includes('--preview')
   const code = process.env.PATH.split(';').map(dir => path.join(dir, 'code.cmd')).find(file => fs.existsSync(file))
   if (!code) throw Error('VS Code is missing from PATH')
   const exe = path.resolve(code, '../../Code.exe')
@@ -37,15 +38,21 @@ async function launch() {
     fs.writeFileSync(path.join(profile, 'User/settings.json'), JSON.stringify({
       'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'extensions.autoUpdate': false,
       'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none', 'workbench.tips.enabled': false,
-      'security.workspace.trust.enabled': false, 'chat.disableAIFeatures': true
+      'security.workspace.trust.enabled': preview, 'chat.disableAIFeatures': true
     }))
     execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repo, 'scripts/setup.ps1'),
       '-Prefix', prefix], { cwd: repo, windowsHide: true, timeout: 45000 })
     editor = spawn(exe, [
       '--user-data-dir', profile, '--extensions-dir', extensions, '--extensionDevelopmentPath=' + folder,
-      '--extensionTestsPath=' + __filename, '--disable-updates', '--disable-telemetry', '--disable-gpu',
+      ...(preview ? [] : ['--extensionTestsPath=' + __filename]), '--disable-updates', '--disable-telemetry', '--disable-gpu',
       '--skip-welcome', '--skip-release-notes', '--new-window', root
-    ], { env, windowsHide: true, stdio: 'ignore' })
+    ], { env, windowsHide: !preview, stdio: 'ignore' })
+    if (preview) {
+      console.log('Isolated workspace ' + root)
+      console.log('In its integrated terminal run  ekko --start codex:2 cc:3 pi')
+      await once(editor, 'exit')
+      return
+    }
     await once(editor, 'exit', { signal: AbortSignal.timeout(240000) })
     const body = fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : ''
     console.log(body.trim())
@@ -63,6 +70,10 @@ async function launch() {
     if (editor?.pid && editor.exitCode === null) editor.kill()
     for (const dir of [temp, root]) {
       assert.ok(path.dirname(dir) === (dir === temp ? os.tmpdir() : workspace))
+      if (preview && dir === root && fs.readdirSync(dir).length) {
+        console.log('Kept your preview files in ' + dir)
+        continue
+      }
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 300 })
     }
   }
@@ -92,9 +103,16 @@ exports.run = async () => {
     const ext = vscode.extensions.getExtension('yogsoth-ai.ekko-terminals')
     await ext.activate()
     log('Activated isolated ' + ext.id + ' ' + ext.packageJSON.version)
-    const other = window.createTerminal({ name: 'untouched', shellPath: process.env.ComSpec, isTransient: true })
+    const other = window.createTerminal({
+      name: 'untouched', shellPath: powershell, isTransient: true,
+      shellArgs: ['-NoProfile', '-NoExit', '-Command',
+        "[IO.File]::WriteAllText($env:EKKO_TEST_REPORT + '.entry', (Get-Command ekko.ps1).Source)"]
+    })
     other.show(true)
     await until(() => window.activeTerminal === other, 'No initial terminal')
+    await until(() => fs.existsSync(file + '.entry'), 'Could not resolve ekko in the integrated terminal')
+    assert.equal(fs.realpathSync.native(fs.readFileSync(file + '.entry', 'utf8')), fs.realpathSync.native(cli))
+    log('PASS integrated PowerShell resolves the isolated npm package')
     const changes = []
     window.onDidChangeActiveTerminal(terminal => changes.push(terminal?.name))
     const started = Date.now()

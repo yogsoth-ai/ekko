@@ -9,6 +9,7 @@
   },
   "scripts": {
     "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1",
+    "preview": "node test/desktop.cjs --preview",
     "test": "node --test test/cli.mjs",
     "check:desktop": "node test/desktop.cjs",
     "check:live": "node test/desktop.cjs --live"
