@@ -40,8 +40,9 @@ function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
   }
 }
 
-export function serve(vscode, scope) {
+export function serve(vscode, scope, observe = () => {}) {
   const terminals = new Map()
+  const list = () => Array.from(terminals.values(), entry => entry.row).filter(Boolean)
   const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.exited())
 
   async function start(provider, cwd, receipt) {
@@ -72,7 +73,10 @@ export function serve(vscode, scope) {
       server?.close()
       peer?.destroy()
       if (entry.row && !receipt.writableEnded) receipt.destroy()
-      entry.row = undefined
+      if (entry.row) {
+        entry.row = undefined
+        observe(list())
+      }
       if (dispose) terminal?.dispose()
     }
     const timeout = setTimeout(() => close(), 60000)
@@ -108,6 +112,13 @@ export function serve(vscode, scope) {
       await once(server.listen(address), 'listening', { signal: cancel.signal })
       clearTimeout(timeout)
       entry.row = { provider, sessionId, terminalId }
+      input.on('line', line => {
+        if (!entry.row) return
+        let event
+        try { event = JSON.parse(line) } catch { return }
+        observe(list(), entry.row, event)
+      })
+      observe(list())
       receipt.once('data', ack => {
         claimed = ack.toString() === '1'
         if (claimed) receipt.off('close', abandon)
@@ -124,8 +135,7 @@ export function serve(vscode, scope) {
 
   const server = requests((request, socket) => {
     if (request.list === true) {
-      const reply = Array.from(terminals.values(), entry => entry.row).filter(Boolean)
-      socket.end(JSON.stringify({ reply }))
+      socket.end(JSON.stringify({ reply: list() }))
     } else {
       return start(request.provider, request.cwd, socket)
     }

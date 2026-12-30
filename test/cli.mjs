@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { promisify } from 'node:util'
 import { attach } from '../vscode/bridge.mjs'
+import { channel } from '../vscode/channel.mjs'
 import { serve } from '../vscode/terminals.mjs'
 import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
@@ -127,7 +128,8 @@ test('launch real terminal options, route by native ID and clean up both ways', 
       }
     }
   }
-  const host = serve(vscode, scope)
+  let state
+  const host = serve(vscode, scope, channel(snapshot => { state = snapshot }))
   t.after(() => {
     host.dispose()
     rmdirSync(cwd)
@@ -169,6 +171,24 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   }
 
   const [id] = ids
+  assert.deepEqual(state.agents.map(agent => agent.id).sort(), [...ids].sort())
+  const name = id => state.agents.find(agent => agent.id === id).name
+  const [sender, first, second] = [id, ids[2], ids[3]].map(name)
+  assert.notEqual(first, second)
+  env.EKKO_TERMINAL_ID = rows.find(row => row[1] === id)[2]
+  const send = () => ekko('--send', 'same text', '--to', ids[2], ids[3], ids[2])
+  await Promise.all([send(), send()])
+  assert.equal(state.messages.length, 6)
+  assert.equal(new Set(state.messages.map(m => m.id)).size, 6)
+  for (const [author, to] of [[sender, [first, second]], [first, [sender]], [second, [sender]]]) {
+    const matches = state.messages.filter(m => m.author === author)
+    assert.equal(matches.length, 2)
+    for (const m of matches) {
+      assert.deepEqual(m.to, to)
+      assert.equal(m.body, 'same text')
+    }
+  }
+  delete env.EKKO_TERMINAL_ID
   await assert.rejects(ekko('--close', id, 'Atlas'))
   const text = '中文 "quoted" & $100\n第二行'
   assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), text)
@@ -188,6 +208,8 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   await ekko('--close', ...ids)
   await stalled
   assert.equal(terminals.size, 0)
+  assert.deepEqual(state.agents, [])
+  assert.equal(state.messages.length, 6)
   await assert.rejects(ekko('--send', 'hi', '--to', id), /Not running/)
   const detachedId = (await ekko('--start', 'pi')).stdout.trim()
   const [native] = terminals.keys()
