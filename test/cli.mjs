@@ -23,13 +23,13 @@ test('route by name without calling a model', t => {
 
   const shim = join(cwd, 'claude.cmd')
   const echo = join(cwd, 'echo.cjs')
-  writeFileSync(shim, '@"' + process.execPath + '" "%~dp0echo.cjs"\r\n')
+  writeFileSync(shim, '@"' + process.execPath + '" "%~dp0echo.cjs" %*\r\n')
   writeFileSync(echo, `
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line)
       console.log(JSON.stringify(request.type === 'control_request'
         ? { type: 'control_response', response: { subtype: 'success' } }
-        : { type: 'result', subtype: 'success', result: request.message.content }))
+        : { type: 'result', subtype: 'success', session_id: process.argv.at(-1), result: request.message.content }))
     })
   `)
   t.after(() => {
