@@ -9,12 +9,14 @@
   },
   "scripts": {
     "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1",
+    "test": "node --test test/cli.mjs",
     "check:live": "powershell.exe -NoProfile -NonInteractive -File scripts/check.ps1"
   },
   "files": [
     "bin/ekko.mjs",
     "lib/host.mjs",
-    "scripts/*.ps1"
+    "scripts/*.ps1",
+    "test/cli.mjs"
   ],
   "engines": {
     "node": ">=22"
