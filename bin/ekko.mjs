@@ -37,10 +37,11 @@ async function hostRequest(payload) {
   }
 }
 
-const list = () => hostRequest({ list: true })
+// Resolve the sender and any short addresses against the same workspace snapshot.
+let roster
+const list = () => roster ??= hostRequest({ list: true })
 
 async function resolveIds(ids) {
-  let sessions
   const targets = new Set()
   for (const input of ids) {
     const id = input.toLowerCase()
@@ -49,8 +50,7 @@ async function resolveIds(ids) {
       continue
     }
     if (!/^[a-f0-9][a-f0-9-]{3,34}$/.test(id)) throw Error('Expected a session UUID or prefix: ' + input)
-    sessions ??= await list()
-    const matches = sessions.filter(row => row.sessionId.startsWith(id))
+    const matches = (await list()).filter(row => row.sessionId.startsWith(id))
     if (!matches.length) throw Error('No session matches ' + input)
     if (matches.length > 1) throw Error('Ambiguous session prefix ' + input + '. Use a longer ID.')
     targets.add(matches[0].sessionId)
@@ -118,15 +118,17 @@ async function deliver(ids, payload) {
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
   const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
-  let from = process.env.EKKO_TERMINAL_ID
-  if (!payload.stop && !from && uuid.test(native)) {
+  const terminal = process.env.EKKO_TERMINAL_ID
+  if (!payload.stop && (uuid.test(terminal) || uuid.test(native))) {
     // An unavailable observer must not prevent direct delivery by UUID.
     const members = await list().catch(() => [])
-    from = members.find(row => row.attached && row.sessionId === native.toLowerCase())?.terminalId
-  }
-  if (!payload.stop && uuid.test(from)) {
-    // Every recipient sees the same send ID, even when replies arrive out of order.
-    payload = { ...payload, id: randomUUID(), from, to: unique }
+    const sender = terminal
+      ? members.find(row => row.terminalId === terminal)
+      : members.find(row => row.attached && row.sessionId === native.toLowerCase())
+    const from = sender?.terminalId ?? terminal
+    if (uuid.test(from)) {
+      payload = { ...payload, id: randomUUID(), from, senderSessionId: sender?.sessionId, to: unique }
+    }
   }
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '

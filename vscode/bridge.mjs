@@ -1,10 +1,17 @@
 import { connect } from 'node:net'
 import { pipeFor, requests, uuid } from './pipe.mjs'
 
-export function sessionServer(sessionId, ask, observe, prefix = '') {
+function header(user, agent, senderSessionId) {
+  if (user !== undefined) return '[FROM=human | USERNAME=' + user + ' | VIA=Ekko] '
+  if (!agent) return '[FROM=cli | VIA=Ekko] '
+  if (!uuid.test(senderSessionId)) return '[FROM=agent | VIA=Ekko] '
+  return '[FROM=agent | UUID=' + senderSessionId + ' | VIA=Ekko] '
+}
+
+export function sessionServer(sessionId, ask, observe) {
   let pending = Promise.resolve()
   const clients = new Set()
-  const messages = requests(async ({ text, user, id, from, to }, client) => {
+  const messages = requests(async ({ text, user, id, from, senderSessionId, to }, client) => {
     if (typeof text !== 'string' || !text.trim()) throw Error('Empty message')
     const observed = uuid.test(id) && uuid.test(from) && Array.isArray(to) && to.includes(sessionId)
     if (observed) observe({ id, from, to, text })
@@ -12,8 +19,7 @@ export function sessionServer(sessionId, ask, observe, prefix = '') {
     try {
       const turn = pending.then(() => {
         if (!messages.listening || client.destroyed) throw Error('Session closed')
-        if (user === undefined) return ask(prefix + text)
-        return ask('[FROM=human | USERNAME=' + user + ' | VIA=Ekko] ' + text)
+        return ask(header(user, observed, senderSessionId) + text)
       })
       pending = turn.catch(() => {})
       const reply = await turn
@@ -31,10 +37,10 @@ export function sessionServer(sessionId, ask, observe, prefix = '') {
   return messages
 }
 
-export function attach(env, sessionId, ask, onClose, prefix) {
+export function attach(env, sessionId, ask, onClose) {
   const address = pipeFor(env.EKKO_WORKSPACE_ID, sessionId)
   const control = connect(env.EKKO_BRIDGE)
-  const messages = sessionServer(sessionId, ask, event => control.write(JSON.stringify(event) + '\n'), prefix)
+  const messages = sessionServer(sessionId, ask, event => control.write(JSON.stringify(event) + '\n'))
   control.on('error', () => control.destroy())
   control.once('close', () => {
     messages.shutdown()

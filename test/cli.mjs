@@ -16,6 +16,8 @@ import { serve } from '../vscode/terminals.mjs'
 import { pipeFor, requests, workspacePipe } from '../vscode/pipe.mjs'
 
 const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
+const cliHeader = '[FROM=cli | VIA=Ekko] '
+const agentHeader = id => '[FROM=agent | UUID=' + id + ' | VIA=Ekko] '
 
 test('Codex follows only the new matching turn, never previous or private replies', async t => {
   const file = join(tmpdir(), randomUUID() + '.jsonl')
@@ -58,7 +60,7 @@ test('full IDs require the right workspace and only managed sends reach the obse
   await assert.rejects(send(undefined), /integrated terminal/i)
   await assert.rejects(send(randomUUID()), /Not running/)
   const result = await send(scope)
-  assert.equal(result.stdout.trim(), 'reply hello')
+  assert.equal(result.stdout.trim(), 'reply ' + cliHeader + 'hello')
   assert.equal(received, '')
 
   const from = randomUUID()
@@ -66,11 +68,13 @@ test('full IDs require the right workspace and only managed sends reach the obse
   const body = '中文\n第二行'
   const answer = await promisify(execFile)(process.execPath, [entry, '--send', body, '--to', id, id],
     { env: { ...process.env, EKKO_WORKSPACE_ID: scope, EKKO_TERMINAL_ID: from }, windowsHide: true })
-  assert.equal(answer.stdout.trim(), 'reply ' + body)
+  // Without a workspace roster the terminal ID must never stand in for a session ID.
+  const reply = 'reply [FROM=agent | VIA=Ekko] ' + body
+  assert.equal(answer.stdout.trim(), reply)
   const sent = JSON.parse((await lines.next()).value)
   assert.ok(sent.id)
   assert.deepEqual(sent, { id: sent.id, from, to: [id], text: body })
-  assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, from, reply: 'reply ' + body })
+  assert.deepEqual(JSON.parse((await lines.next()).value), { id: sent.id, from, reply })
 })
 
 test('user posts use the Ekko pipes, reject an outdated audience and report each result separately', async t => {
@@ -222,12 +226,13 @@ test('launch real terminal options, route by native ID and clean up both ways', 
             peer.destroy()
           }
         }
-        const peer = attach(options.env, id, async text => {
+        const peer = attach(options.env, id, async prompt => {
+          const text = prompt.slice(prompt.indexOf('] ') + 2)
           if (text === 'stall') {
             inFlight.resolve()
             return new Promise(() => {})
           }
-          return text
+          return prompt
         })
         terminals.set(terminal, id)
         return terminal
@@ -297,18 +302,18 @@ test('launch real terminal options, route by native ID and clean up both ways', 
     assert.equal(matches.length, 2)
     for (const m of matches) {
       assert.deepEqual(m.to, to)
-      assert.equal(m.body, 'same text')
+      assert.equal(m.body, author === sender ? 'same text' : agentHeader(id) + 'same text')
     }
   }
   delete env.EKKO_TERMINAL_ID
   await assert.rejects(ekko('--close', id, 'Atlas'))
   const text = '中文 "quoted" & $100\n第二行'
-  assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), text)
+  assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), cliHeader + text)
   const replies = await ekko('--send', 'yes', '--to', ...ids)
-  assert.deepEqual(replies.stdout.trim().split(/\r?\n/).sort(), ids.map(id => '[' + id + '] yes').sort())
+  assert.deepEqual(replies.stdout.trim().split(/\r?\n/).sort(), ids.map(id => '[' + id + '] ' + cliHeader + 'yes').sort())
   const absent = randomUUID()
   await assert.rejects(ekko('--send', 'hello', '--to', id, absent, id.toUpperCase()), err => {
-    assert.equal(err.stdout.trim(), '[' + id + '] hello')
+    assert.equal(err.stdout.trim(), '[' + id + '] ' + cliHeader + 'hello')
     assert.match(err.stderr, /Not running/)
     return true
   })
@@ -359,7 +364,7 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   t.after(() => host.dispose())
   await assert.rejects(ekko('--attach', randomUUID()), /outside this VS Code workspace/)
   await ekko('--attach', pi)
-  assert.equal((await ekko('--send', 'before', '--to', pi)).stdout.trim(), 'answer before')
+  assert.equal((await ekko('--send', 'before', '--to', pi)).stdout.trim(), 'answer ' + cliHeader + 'before')
   await ekko('--attach', codex)
   await ekko('--attach', cc)
   await ekko('--attach', codex)
@@ -383,11 +388,13 @@ test('attach shows only new native exchanges, and close leaves a borrowed termin
   const [p, c, a] = state.agents.map(agent => agent.name)
   assert.deepEqual(state.messages[0].to, [p, a])
   assert.equal(state.messages[0].author, c)
+  assert.equal(state.messages[0].body, 'after')
+  assert.ok(state.messages.slice(1).every(m => m.body === 'answer ' + agentHeader(codex) + 'after'))
   assert.equal(state.messages.length, 3)
   env.PI_SESSION_ID = pi
   await ekko('--send', 'return', '--to', codex.slice(0, 12))
   assert.equal(state.messages[3].author, p)
-  assert.equal(state.messages[4].body, 'answer [Ekko] return')
+  assert.equal(state.messages[4].body, 'answer ' + agentHeader(pi) + 'return')
   delete env.PI_SESSION_ID
   env.CLAUDE_CODE_SESSION_ID = cc
   await ekko('--send', 'cc', '--to', codex)
@@ -448,8 +455,9 @@ test('native Claude and Pi can initiate without an inbox, and Pi can gain one wi
   assert.equal((await ekko('--attach', pi)).stderr, '')
   assert.equal(state.agents.length, 2)
   assert.deepEqual(state.messages, [])
-  assert.equal((await ekko('--send', 'new', '--to', pi)).stdout.trim(), 'new!')
-  assert.deepEqual(state.messages.map(m => m.body), ['new', 'new!'])
+  const reply = agentHeader(cc) + 'new!'
+  assert.equal((await ekko('--send', 'new', '--to', pi)).stdout.trim(), reply)
+  assert.deepEqual(state.messages.map(m => m.body), ['new', reply])
   assert.ok(state.messages[0].author.startsWith('Claude'))
   assert.ok(state.messages[1].author.startsWith('Pi'))
   inbox.close()

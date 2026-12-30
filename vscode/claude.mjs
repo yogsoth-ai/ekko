@@ -15,7 +15,7 @@ function hook(event) {
   socket.on('error', () => socket.destroy())
   socket.end(JSON.stringify({
     event: event.hook_event_name, promptId: event.prompt_id,
-    prompt: /^(?:\[Ekko\]|\[FROM=human \| USERNAME=[^\]]+ \| VIA=Ekko\]) /.test(event.prompt) ? event.prompt : undefined,
+    prompt: /^\[FROM=(?:human|agent|cli)\b[^\]\r\n]* \| VIA=Ekko\] /.test(event.prompt) ? event.prompt : undefined,
     reply: event.last_assistant_message, error: event.error
   }) + '\n')
 }
@@ -65,7 +65,7 @@ function listen() {
       socket.on('error', err => finish(err.message))
     })
   }
-  events.listen(hooks, () => attach(process.env, id, ask, () => events.close(), '[Ekko] '))
+  events.listen(hooks, () => attach(process.env, id, ask, () => events.close()))
 }
 
 hook(JSON.parse(readFileSync(0, 'utf8')))
