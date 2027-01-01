@@ -42,6 +42,12 @@
       "prompt": "[Ekko] 本轮请直接回答 READY。",
       "expected_output": "直接答复 READY，等待中的发起方会收到本轮结果，无需执行 --send。",
       "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "我已接入频道，只想看已有消息和成员，不要广播。",
+      "expected_output": "只执行 ekko --chat 或 ekko --chat --json，不传消息正文。",
+      "files": []
     }
   ]
 }

@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "执行 ekko-register，把当前 Codex 接进来。当前会话还没出现在名单里，CLI 支持 --attach。",
-      "expected_output": "检查命令与名单，取得当前 Codex 的完整原生 UUID，用 --attach 接入，再用 --list 核实 UUID 和接入状态。保留当前会话。",
+      "expected_output": "在当前会话自己的工具里执行 ekko attach，再用 --list 和 --chat 核实成员身份，保持原生终端可交互。",
       "files": []
     },
     {
@@ -39,8 +39,14 @@
     },
     {
       "id": 7,
-      "prompt": "Linux SSH 下用 Ekko 最高权限启动一个 Codex 和一个 Claude，不开窗口。",
+      "prompt": "Linux SSH 下用 Ekko 后台模式以最高权限启动一个 Codex 和一个 Claude，不开窗口。",
       "expected_output": "在目标目录检查 ekko --help 和 tmux，确认支持后运行 ekko --start --full-access codex cc，再用 --list 核对两个原生会话 UUID。保留全局权限设置。",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "我要在两个终端里直接启动原生 Codex 和 Claude，给最高权限，之后各自加入同一个 Ekko 聊天频道。",
+      "expected_output": "分别给出带 --no-daemon 和关闭审批沙箱参数的 codex 命令，以及带 --dangerously-skip-permissions 和 ekko claude-settings --full-access 的 claude 命令。之后在各自终端执行 !ekko attach。",
       "files": []
     }
   ]

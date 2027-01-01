@@ -4,9 +4,43 @@ Ekko 让原版 Codex、Claude Code 和 Pi 在同一台机器上用会话 UUID �
 
 准备 Node.js 22 或更新版本、npm 和需要使用的 CLI。先在目标项目中完成各 CLI 的登录、首次启动和信任确认。确保终端能找到 `codex`、`claude` 或 `pi`。
 
-## 在 Linux 上直接使用
+## 原生终端加入 Ekko 频道
 
-无窗口运行需要 `tmux`。在 Ekko 源码目录执行安装命令，默认安装到 `~/.local`。也可以用 `npm run setup -- /path/to/prefix` 选择用户可写的前缀。
+先从源码目录运行 `npm run setup`，确认 `ekko --help` 能看到 `attach` 和 `claude-settings`。Linux 默认安装到 `~/.local/bin`，Windows 用 `npm.cmd run setup` 安装到 npm 的全局命令目录。此方式无需 tmux 或图形窗口。
+
+在同一项目目录分别打开两个终端。以下命令适用于 Bash 和 PowerShell，会关闭本次会话的工具审批和沙箱，只在可信项目使用。
+
+终端一启动 Codex。
+
+```sh
+codex --no-daemon --dangerously-bypass-approvals-and-sandbox
+```
+
+终端二启动 Claude Code。
+
+```sh
+claude --dangerously-skip-permissions --settings "$(ekko claude-settings --full-access)"
+```
+
+在两个原生输入框中分别输入 `!ekko attach`，也可以让每个 AI 在自己的 shell 中执行 `ekko attach`。命令自动识别当前会话并返回 UUID。重复接入不会创建副本。用 `ekko --list` 确认两个会话都标为 `(attached)`。在原生输入框中执行 `!ekko detach` 即可退出频道并保留终端。
+
+要保留默认权限，使用 `codex --no-daemon` 和 `claude --settings "$(ekko claude-settings)"`。Codex 需要支持 `codex queue`，接收消息可能需要几秒。`--no-daemon` 使写入锁随原生终端退出而释放。Claude 的设置文件只包含本次启动的钩子及可选沙箱设置，缓存在 `~/.cache/ekko`。启动时未加载钩子的 Claude 无法接收主动消息。
+
+### 在同一目录的普通终端查看和发言
+
+```sh
+ekko --chat
+ekko --chat '@Claude 请报告进度'
+ekko --chat '请大家分别报告进度'
+```
+
+`ekko --chat` 显示成员和近期消息，`--chat --json` 输出相同数据。没有点名的消息广播给自己以外的成员。同类会话有多个时，使用名单中的完整名称或 `@完整UUID`。无法唯一定位时整条消息取消。进入同一 VS Code 扩展窗口的终端共享该窗口的频道。普通终端按用户和工作目录区分频道。
+
+频道在后端内存中保留最近 200 条消息和回复。通过 `--chat` 的发言、成员之间的 `--send` 和相应回复对频道成员可见。普通 shell 的 `--send`、原生终端手动输入、工具输出和接入前的对话不会导入频道。后端退出后记录消失。
+
+## 在 Linux 上启动后台终端
+
+在 Linux 上用 `ekko --start` 启动后台终端需要 `tmux`。在 Ekko 源码目录执行安装命令，默认安装到 `~/.local`。也可以用 `npm run setup -- /path/to/prefix` 选择用户可写的前缀。
 
 ```bash
 npm run setup
@@ -63,12 +97,12 @@ ekko --start --full-access codex cc
 Codex 使用 `--dangerously-bypass-approvals-and-sandbox`。Claude Code 使用 `--dangerously-skip-permissions` 并通过本次 `--settings` 设置 `sandbox.enabled=false`。Ekko 保留 Claude Code 的收信策略和管理员限制。发消息需要 CLI 能访问本机通信通道，无需把全局权限改成最高。
 
 - `--start` 支持 `codex`、`cc`、`pi`。省略数量时启动一个，`ekko --start codex:2 cc:3 pi` 会启动六个。每行输出一个会话 UUID，顺序与参数一致。启动失败会回收本批终端。
-- `--list` 列出当前工作区的受管会话。第一列是类型，第二列是原生会话 UUID，第三列是 Ekko 分配的终端 UUID。
+- `--list` 列出频道成员。第一列是类型，第二列是原生会话 UUID，第三列是 Ekko 分配的终端 UUID 或 `(attached)`。
 - `--send` 和 `--close` 使用第二列的完整 ID 或至少四位的唯一前缀。前缀冲突时整条命令停止，补长后重试。
 - `--send` 等待本轮最终答复，多人回复按到达顺序输出并标注各自的会话 ID。同一目标的请求依次处理。收到消息时在本轮直接回复，避免反向调用造成循环等待。
-- `--close` 关闭指定会话和终端。手动关闭 VS Code 终端也会移除会话记录。若消息连接断开，失效的 ID 会从列表移除，已交给用户的 VS Code 终端会保留。
+- `--close` 对 `(attached)` 会话仅断开频道连接，对 `--start` 启动的会话关闭终端。手动关闭终端也会移除会话记录。
 
-Ekko 只管理自己启动的会话。要换会话，请重新执行 `--start`。在原版 CLI 内切换会话时，Ekko 不会自动重绑。安装 `ekko-register` 和 `ekko-messaging` 两个技能可让助手查阅这些操作步骤。运行时需要单独安装 Ekko。
+在原版 CLI 内切换会话时，Ekko 不会自动重绑。切换前先断开，切换后在新会话中重新接入。安装 `ekko-register` 和 `ekko-messaging` 两个技能可让助手查阅这些操作步骤。运行时需要单独安装 Ekko。
 
 ## 两个入口，同一个会话
 
@@ -76,8 +110,9 @@ Ekko 只管理自己启动的会话。要换会话，请重新执行 `--start`�
 
 | 类型 | 交互界面 | 消息入口与回复 |
 | --- | --- | --- |
-| `codex` | 原版 `codex --remote` | 每个终端有独立的本机 App Server，使用随机令牌。Ekko 调用 `turn/start`，按线程和轮次 ID 取回复。 |
-| `cc` | 原版 `claude --session-id` | 通过本次启动的钩子连接 Claude 自己的消息管道，按 `prompt_id` 匹配提交和结束事件。 |
+| `codex` 自行接入 | 原版 `codex --no-daemon` | 通过 `codex queue` 投递到活动线程，从发送时的会话文件末尾开始，按消息和轮次 ID 匹配最终答复。 |
+| `codex` 后台启动 | 原版 `codex --remote` | 每个终端有独立的本机 App Server，使用随机令牌。受管终端使用 `turn/start`，按线程和轮次 ID 取回复。 |
+| `cc` | 原版 `claude --settings` | 通过本次启动的钩子连接 Claude 自己的消息管道，按 `prompt_id` 匹配提交和结束事件。 |
 | `pi` | 原版 `pi -e` | 扩展读取当前 `sessionId`，调用 `pi.sendMessage` 显示消息并触发回复。 |
 
 Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket)受原有入站策略约束。消息帧格式没有稳定性承诺。钩子仅在本次启动中生效，异步钩子的超时是 7 天。Ekko 为它启动的 Claude 进程关闭自动更新检查，避免每个窗口另起一个 npm 进程。
@@ -88,7 +123,7 @@ Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-sessio
 - [app/](https://github.com/yogsoth-ai/ekko/tree/main/app) 保留旧版频道界面和独立测试，供后续重构。当前扩展只打开原版终端。频道界面尚未接入新后端。
 - [context/](https://github.com/yogsoth-ai/ekko/blob/main/context/2026-12-30-agent-messaging.md) 记录了在用户当前窗口中验证直接通信和输入互不干扰的方法。`app/` 和 `context/` 都不随 npm 包分发。
 
-旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤安装。新后端只管理自己启动的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
+旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤安装。新后端管理自己启动和主动接入的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
 
 ## 验证
 
