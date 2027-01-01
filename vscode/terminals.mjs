@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { listenLocal, ownerPipe, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 import { terminalOptions } from './launch.mjs'
 import { sessionServer } from './bridge.mjs'
+import { channel } from './channel.mjs'
 import { claudeSession, codexSession } from './existing.mjs'
 
 export function serve(vscode, scope) {
@@ -26,6 +27,7 @@ export function serve(vscode, scope) {
 export function createHost(scope, { contains, open, keepDisconnected = false }) {
   const terminals = new Map()
   const list = () => Array.from(terminals.values(), entry => entry.row).filter(Boolean)
+  const chat = channel(list)
   const inside = cwd => typeof cwd === 'string' && isAbsolute(cwd) && contains(resolve(cwd))
   let stopped = false
 
@@ -39,10 +41,10 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
     if (stopped || terminals.has(id)) throw Error('Session closed or already attaching')
     const cancel = new AbortController()
     const owner = requests((_, socket) => socket.end(JSON.stringify({ reply: scope })))
-    const messages = sessionServer(async text => {
+    const messages = sessionServer(id, async text => {
       if (!await native.active()) throw Error('Session closed')
       return native.ask(text, cancel.signal)
-    })
+    }, event => chat.observe(id, event))
     const stop = requests(({ stop }, socket) => {
       if (stop !== true) throw Error('Expected detach')
       close()
@@ -149,6 +151,12 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
       await once(server.listen(address), 'listening', { signal: cancel.signal })
       clearTimeout(timeout)
       entry.row = { provider, sessionId, terminalId }
+      input.on('line', line => {
+        if (!entry.row) return
+        let event
+        try { event = JSON.parse(line) } catch { return }
+        chat.observe(sessionId, event)
+      })
       receipt.once('data', ack => {
         claimed = ack.toString() === '1'
         if (claimed) receipt.off('close', abandon)
@@ -167,6 +175,8 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
   const server = requests(async (request, socket) => {
     if (request.list === true) {
       socket.end(JSON.stringify({ reply: list() }))
+    } else if (request.chat === true) {
+      socket.end(JSON.stringify({ reply: chat.snapshot() }))
     } else if (request.attach !== undefined) {
       socket.end(JSON.stringify({ reply: await register(request) }))
     } else {

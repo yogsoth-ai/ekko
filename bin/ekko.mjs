@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { fork } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { directoryScope, ownerPipe, pipeFor, readReply, request, uuid, workspacePipe } from '../vscode/pipe.mjs'
 import { claudeSettingsPath } from '../vscode/launch.mjs'
+import { members } from '../vscode/channel.mjs'
+import { recipients } from '../vscode/mentions.mjs'
 
 const outside = !process.env.EKKO_WORKSPACE_ID
 const claudeId = process.env.CLAUDE_CODE_SESSION_ID
@@ -17,6 +20,8 @@ const usage = [
   'ekko --start [--full-access] <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   '  --full-access disables approvals and sandboxing for the new Codex and Claude Code sessions',
   'ekko --list',
+  'ekko --chat [--json]   Show the current channel and its members',
+  'ekko --chat <message>   Post to everyone else or @mention recipients',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
 ].join('\n')
@@ -68,7 +73,37 @@ async function hostRequest(payload, start = false) {
   }
 }
 
-const list = () => hostRequest({ list: true })
+let roster
+const list = () => roster ??= hostRequest({ list: true })
+
+const terminal = process.env.EKKO_TERMINAL_ID
+function sender(rows) {
+  return rows.find(row => (uuid.test(terminal) && row.terminalId === terminal) ||
+    (uuid.test(self) && row.sessionId === self.toLowerCase()))?.sessionId
+}
+
+async function chat(args) {
+  if (!args.length || args[0] === '--json') {
+    const result = await hostRequest({ chat: true })
+    const state = Array.isArray(result) ? { agents: [], messages: [] } : result
+    if (args.length) return console.log(JSON.stringify(state))
+    console.log('Ekko · ' + state.agents.length + ' online')
+    for (const agent of state.agents) console.log(agent.name + '\t' + agent.id)
+    for (const { stamp, author, to, body, failed } of state.messages) {
+      const time = new Date(stamp).toLocaleTimeString()
+      console.log('[' + time + '] ' + author + ' → ' + to.join(', ') + (failed ? ' (error)' : '') + '\n' + body)
+    }
+    return
+  }
+  if (!args[0].trim() || args[0].startsWith('--')) throw Error(usage)
+  const rows = await list()
+  const from = sender(rows)
+  if (!from && (self || terminal)) throw Error('Run ekko attach in this session before posting to the channel')
+  const { to, broadcast } = recipients(args[0], members(rows))
+  const targets = broadcast ? to.filter(id => id !== from) : to
+  if (!targets.length) throw Error('No other members in this channel')
+  await deliver(targets, { text: args[0], broadcast, from: from ?? 'user' })
+}
 
 async function register(args, detach) {
   if (!uuid.test(self)) throw Error('Run ekko attach or detach inside a Codex or Claude Code session')
@@ -164,8 +199,12 @@ async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
-  if (payload.text && self && unique.includes(self.toLowerCase())) {
-    throw Error('Sending to your own session would wait for the current turn. Select another session.')
+  if (payload.text) {
+    const from = payload.from ?? ((self || terminal) && sender(await list().catch(() => [])))
+    if (unique.includes(from) || (self && unique.includes(self.toLowerCase()))) {
+      throw Error('Sending to your own session would wait for the current turn. Select another session.')
+    }
+    if (from) payload = { ...payload, id: randomUUID(), from, to: unique }
   }
   const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
   await Promise.all(targets.map(async ({ id, pipe }) => {
@@ -199,6 +238,8 @@ try {
     await register(args, action.endsWith('detach'))
   } else if (action === '--start') {
     await startAll(args)
+  } else if (['chat', '--chat'].includes(action) && args.length <= 1) {
+    await chat(args)
   } else if (action === '--list' && !args.length) {
     const rows = await list()
     console.log('AGENT\tSESSION UUID                        \tTERMINAL UUID')

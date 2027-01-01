@@ -111,8 +111,7 @@ export async function codexSession(id) {
   const cwd = meta.payload.cwd
   return {
     cwd, active,
-    ask(text, signal) {
-      const prompt = '[Ekko] ' + text
+    ask(prompt, signal) {
       const post = () => {
         const options = { cwd, windowsHide: true, timeout: 15000, signal }
         if (process.platform === 'win32') {

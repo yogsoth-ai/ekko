@@ -115,7 +115,7 @@ test('without a window, native terminals share only their launch directory and e
     '  register({',
     '    on: (name, fn) => { events[name] = fn },',
     '    sendMessage({ content }) {',
-    '      if (content === "crash") process.kill(process.pid, "SIGKILL")',
+    '      if (content.endsWith("] crash")) process.kill(process.pid, "SIGKILL")',
     '      const text = [id, process.stdin.isTTY, content].join(" ")',
     '      events.message_end({ message: { role: "assistant", content: [{ type: "text", text }] } })',
     '      events.agent_settled()',
@@ -133,7 +133,8 @@ test('without a window, native terminals share only their launch directory and e
   assert.equal((await run(second, '--list')).split(/\r?\n/).length, 1)
   await assert.rejects(run(second, '--send', 'other', '--to', ids[0]), /Not running/)
   const message = '字 "hello"\n$(false)'
-  assert.equal(await run(root, '--send', message, '--to', ids[0].slice(0, 12)), ids[0] + ' true ' + message)
+  assert.equal(await run(root, '--send', message, '--to', ids[0].slice(0, 12)), ids[0] + ' true [FROM=cli | VIA=Ekko] ' + message)
+  assert.deepEqual(JSON.parse(await run(second, 'chat', '--json')), { agents: [], messages: [] })
   await assert.rejects(run(root, '--send', 'crash', '--to', ids[1]), /disconnect|closed/i)
   await run(root, '--close', ids[0])
   assert.equal((await run(root, '--list')).split(/\r?\n/).length, 1)

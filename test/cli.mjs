@@ -37,7 +37,7 @@ test('full IDs need the correct workspace even when connecting directly to an ad
   await assert.rejects(send(undefined), /Not running/)
   await assert.rejects(send(randomUUID()), /Not running/)
   const result = await send(scope)
-  assert.equal(result.stdout.trim(), 'reply hello')
+  assert.equal(result.stdout.trim(), 'reply [FROM=cli | VIA=Ekko] hello')
   assert.equal(received, '')
 })
 
@@ -107,7 +107,7 @@ test('launch real terminal options, route by native ID and clean up both ways', 
           }
         }
         const peer = attach(options.env, id, async text => {
-          if (text === 'stall') return new Promise(() => {})
+          if (text.endsWith('] stall')) return new Promise(() => {})
           return text
         })
         terminals.set(terminal, id)
@@ -167,18 +167,43 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   }
 
   const [id] = ids
+  const talk = async (extra, ...args) => (await promisify(execFile)(process.execPath, [entry, ...args], {
+    cwd, env: { ...env, CODEX_THREAD_ID: undefined, CODEX_SESSION_ID: undefined, EKKO_TERMINAL_ID: undefined,
+      CLAUDE_CODE_SESSION_ID: undefined, ...extra }, timeout: 5000
+  })).stdout.trim()
+  const sender = { EKKO_TERMINAL_ID: rows.find(row => row[1] === id)[2] }
+  const chat = async () => JSON.parse(await talk({}, '--chat', '--json'))
+  assert.equal((await chat()).agents.length, 6)
+  await assert.rejects(talk({}, '--chat', '@Claude ambiguous'), /无法确定|ambiguous/i)
+  await assert.rejects(talk({ CODEX_THREAD_ID: randomUUID() }, '--chat', 'should not post'), /attach/)
+  assert.equal((await chat()).messages.length, 0)
+  const header = '[FROM=agent | UUID=' + id + ' | VIA=Ekko] '
+  assert.equal(await talk(sender, 'chat', '@Pi hello'), header + '@Pi hello')
+  const broadcast = await talk(sender, '--chat', 'hello team')
+  assert.equal(broadcast.split(/\r?\n/).length, ids.length - 1)
+  assert.ok(!broadcast.includes('[' + id + '] '))
+  const messages = (await chat()).messages
+  assert.equal(messages.length, 2 + ids.length)
+  assert.equal(messages[0].author, 'Codex · ' + id.slice(-8))
+  assert.equal(messages[0].body, '@Pi hello')
+  assert.equal(messages[2].broadcast, true)
+  assert.deepEqual(messages[2].to.sort(), (await chat()).agents.filter(a => a.id !== id).map(a => a.name).sort())
+  assert.equal(await talk(sender, '--send', 'stand by', '--to', ids[3]), header + 'stand by')
+  assert.match(await talk({}, '--chat'), /stand by/)
+  assert.equal((await chat()).messages.length, messages.length + 2)
   await assert.rejects(promisify(execFile)(process.execPath, [entry, 'detach'], {
     cwd, env: { ...env, CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: undefined }
   }), /only for native sessions/i)
   assert.ok((await ekko('--list')).stdout.includes(id))
   await assert.rejects(ekko('--close', id, 'Atlas'))
   const text = '中文 "quoted" & $100\n第二行'
-  assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), text)
+  assert.equal((await ekko('--send', text, '--to', id)).stdout.trim(), '[FROM=cli | VIA=Ekko] ' + text)
   const replies = await ekko('--send', 'yes', '--to', ...ids)
-  assert.deepEqual(replies.stdout.trim().split(/\r?\n/).sort(), ids.map(id => '[' + id + '] yes').sort())
+  assert.deepEqual(replies.stdout.trim().split(/\r?\n/).sort(), ids.map(id => '[' + id + '] [FROM=cli | VIA=Ekko] yes').sort())
+  assert.equal((await chat()).messages.length, messages.length + 2)
   const absent = randomUUID()
   await assert.rejects(ekko('--send', 'hello', '--to', id, absent, id.toUpperCase()), err => {
-    assert.equal(err.stdout.trim(), '[' + id + '] hello')
+    assert.equal(err.stdout.trim(), '[' + id + '] [FROM=cli | VIA=Ekko] hello')
     assert.match(err.stderr, /Not running/)
     return true
   })

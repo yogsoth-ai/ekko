@@ -56,7 +56,7 @@ async function run() {
     if (busy) throw Error('Codex is busy. Try again after this turn.')
     const finished = new Promise(resolve => { idle = resolve })
     const { turn } = await rpc('turn/start', {
-      threadId, input: [{ type: 'text', text: '[Ekko] ' + text, text_elements: [] }]
+      threadId, input: [{ type: 'text', text, text_elements: [] }]
     })
     await finished
     // A second connection sees thread status, not the TUI's streamed turn items.
