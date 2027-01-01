@@ -1,4 +1,4 @@
-// Linux fallback for SSH and terminals without a VS Code extension host.
+// Directory host for native sessions. On Linux it can also run detached terminals.
 import { spawn } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { relative } from 'node:path'
@@ -13,6 +13,7 @@ const host = createHost(scope, {
     return path !== '..' && !path.startsWith('../')
   },
   open({ cwd, env, shellPath, shellArgs }) {
+    if (process.platform !== 'linux') throw Error('Open a VS Code workspace to start managed terminals')
     const socket = pipeFor(scope, env.EKKO_TERMINAL_ID, 'tmux')
     const vars = { ...process.env, ...env, TMUX: null, TMUX_PANE: null }
     for (const key in vars) if (vars[key] === null) delete vars[key]

@@ -11,7 +11,7 @@
     "setup": "node scripts/setup.mjs",
     "setup:workspace": "node scripts/setup.mjs --workspace",
     "preview": "node test/desktop.cjs --preview",
-    "test": "node --test test/cli.mjs test/linux.mjs",
+    "test": "node --test test/cli.mjs test/linux.mjs test/attach.mjs",
     "check:desktop": "node test/desktop.cjs",
     "check:workspaces": "node test/desktop.cjs --workspaces",
     "check:messaging": "node test/messaging.mjs",

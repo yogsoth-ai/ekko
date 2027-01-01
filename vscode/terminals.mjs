@@ -4,8 +4,10 @@ import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
-import { pipeFor, workspacePipe, requests } from './pipe.mjs'
+import { ownerPipe, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 import { terminalOptions } from './launch.mjs'
+import { sessionServer } from './bridge.mjs'
+import { codexSession } from './existing.mjs'
 
 export function serve(vscode, scope) {
   const host = createHost(scope, {
@@ -23,10 +25,61 @@ export function serve(vscode, scope) {
 
 export function createHost(scope, { contains, open, keepDisconnected = false }) {
   const terminals = new Map()
+  const list = () => Array.from(terminals.values(), entry => entry.row).filter(Boolean)
+  const inside = cwd => typeof cwd === 'string' && isAbsolute(cwd) && contains(resolve(cwd))
+  let stopped = false
+
+  async function register({ attach: id, native: provider, cwd }) {
+    if (!uuid.test(id) || provider !== 'codex') throw Error('Expected a native Codex session')
+    if (!inside(cwd)) throw Error('Run ekko attach in the target workspace')
+    const current = list().find(row => row.sessionId === id)
+    if (current) return current
+    const native = await codexSession(id)
+    if (!inside(native.cwd)) throw Error('Session is outside this workspace. Attach in its original directory.')
+    if (stopped || terminals.has(id)) throw Error('Session closed or already attaching')
+    const cancel = new AbortController()
+    const owner = requests((_, socket) => socket.end(JSON.stringify({ reply: scope })))
+    const messages = sessionServer(async text => {
+      if (!await native.active()) throw Error('Session closed')
+      return native.ask(text, cancel.signal)
+    })
+    const stop = requests(({ stop }, socket) => {
+      if (stop !== true) throw Error('Expected detach')
+      close()
+      socket.end(JSON.stringify({ reply: 'Detached ' + id }))
+    })
+    const entry = { close }
+    let timer
+    function close() {
+      if (cancel.signal.aborted) return
+      cancel.abort()
+      clearInterval(timer)
+      terminals.delete(id)
+      messages.shutdown()
+      stop.close()
+      owner.close()
+    }
+    terminals.set(id, entry)
+    try {
+      for (const [server, address] of [[owner, ownerPipe(id)], [stop, pipeFor(scope, id, 'close')],
+        [messages, pipeFor(scope, id)]]) {
+        await once(server.listen(address), 'listening', { signal: cancel.signal })
+      }
+      entry.row = { provider, sessionId: id, terminalId: '(attached)' }
+      timer = setInterval(async () => {
+        if (!await native.active().catch(() => false)) close()
+      }, 1000)
+      return entry.row
+    } catch (err) {
+      close()
+      if (err.code === 'EADDRINUSE') throw Error('Session already attached in another workspace')
+      throw err
+    }
+  }
 
   async function start({ provider, cwd, fullAccess }, receipt) {
     if (!['codex', 'cc', 'pi'].includes(provider)) throw Error('Unknown agent')
-    if (!isAbsolute(cwd) || !contains(resolve(cwd))) {
+    if (!inside(cwd)) {
       throw Error('Start agents from a folder in this VS Code workspace')
     }
     const terminalId = randomUUID()
@@ -86,8 +139,9 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
       const { sessionId, error } = JSON.parse(hello)
       if (error) throw Error(error)
       const address = pipeFor(scope, sessionId, 'close')
-      server = requests(async ({ stop }, client) => {
+      server = requests(async ({ stop, detach }, client) => {
         if (stop !== true) throw Error('Expected close')
+        if (detach) throw Error('This terminal was started by Ekko. Detach is only for native sessions.')
         close()
         await exited
         client.end(JSON.stringify({ reply: 'Closed ' + sessionId }))
@@ -110,10 +164,11 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
     }
   }
 
-  const server = requests((request, socket) => {
+  const server = requests(async (request, socket) => {
     if (request.list === true) {
-      const reply = Array.from(terminals.values(), entry => entry.row).filter(Boolean)
-      socket.end(JSON.stringify({ reply }))
+      socket.end(JSON.stringify({ reply: list() }))
+    } else if (request.attach !== undefined) {
+      socket.end(JSON.stringify({ reply: await register(request) }))
     } else {
       return start(request, socket)
     }
@@ -122,6 +177,7 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
     server,
     closed: (terminal, error) => terminals.get(terminal)?.exited(error),
     dispose() {
+      stopped = true
       server.close()
       for (const entry of terminals.values()) entry.close()
     }

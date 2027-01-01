@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 
@@ -43,6 +43,27 @@ export function pipeFor(workspace, id, kind = 'session') {
 
 export function workspacePipe(workspace) {
   return pipe('workspace', workspace)
+}
+
+export const ownerPipe = id => pipe('owner', id)
+
+export async function readReply(socket) {
+  socket.setEncoding('utf8')
+  let body = ''
+  for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
+    body += chunk
+    if (body.endsWith('\n')) break
+  }
+  if (!body) throw Error('Session disconnected before replying')
+  const { reply, error } = JSON.parse(body)
+  if (error) throw Error(error)
+  return reply
+}
+
+export function request(pipe, payload) {
+  // Windows named pipes cannot half-close. Keep the pipe open for the reply.
+  const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
+  return readReply(socket)
 }
 
 export function requests(handle) {

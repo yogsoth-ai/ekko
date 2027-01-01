@@ -1,9 +1,7 @@
 import { connect } from 'node:net'
 import { pipeFor, requests } from './pipe.mjs'
 
-export function attach(env, sessionId, ask, onClose) {
-  const address = pipeFor(env.EKKO_WORKSPACE_ID, sessionId)
-  const control = connect(env.EKKO_BRIDGE)
+export function sessionServer(ask) {
   let pending = Promise.resolve()
   const clients = new Set()
   const messages = requests(async ({ text }, client) => {
@@ -22,10 +20,20 @@ export function attach(env, sessionId, ask, onClose) {
       clients.delete(client)
     }
   })
-  control.on('error', () => control.destroy())
-  control.once('close', () => {
+  messages.shutdown = () => {
     messages.close()
     for (const client of clients) client.end(JSON.stringify({ error: 'Session closed' }))
+  }
+  return messages
+}
+
+export function attach(env, sessionId, ask, onClose) {
+  const address = pipeFor(env.EKKO_WORKSPACE_ID, sessionId)
+  const control = connect(env.EKKO_BRIDGE)
+  const messages = sessionServer(ask)
+  control.on('error', () => control.destroy())
+  control.once('close', () => {
+    messages.shutdown()
     onClose?.()
   })
   messages.on('error', err => {

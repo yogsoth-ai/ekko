@@ -3,11 +3,15 @@ import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { writeFileSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
-import { directoryScope, pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
+import { directoryScope, ownerPipe, pipeFor, readReply, request, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
-const headless = process.platform === 'linux' && !process.env.EKKO_WORKSPACE_ID
-const scope = headless ? directoryScope(process.cwd()) : process.env.EKKO_WORKSPACE_ID
+const outside = !process.env.EKKO_WORKSPACE_ID
+const claudeId = process.env.CLAUDE_CODE_SESSION_ID
+const self = claudeId || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
+let scope = outside ? directoryScope(process.cwd()) : process.env.EKKO_WORKSPACE_ID
 const usage = [
+  'ekko attach   (alias: --attach)   Run inside the current Codex or Claude Code session',
+  'ekko detach   (alias: --detach)   Disconnect this session without closing its terminal',
   'ekko --start [--full-access] <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   '  --full-access disables approvals and sandboxing for the new Codex and Claude Code sessions',
   'ekko --list',
@@ -15,25 +19,15 @@ const usage = [
   'ekko --close <id> [<id> ...]'
 ].join('\n')
 
-async function readReply(socket) {
-  socket.setEncoding('utf8')
-  let body = ''
-  for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
-    body += chunk
-    if (body.endsWith('\n')) break
-  }
-  if (!body) throw Error('Session disconnected before replying')
-  const { reply, error } = JSON.parse(body)
-  if (error) throw Error(error)
-  return reply
-}
-
 let boot
 function startBackend(stale) {
   if (stale) rmSync(workspacePipe(scope), { force: true })
+  const env = { ...process.env, EKKO_WORKSPACE_ID: scope }
+  // The shared host must not inherit the first caller's private inbox or identity.
+  for (const name of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CLAUDECODE',
+    'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']) delete env[name]
   const worker = fork(new URL('../vscode/headless.mjs', import.meta.url), [], {
-    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: { ...process.env, EKKO_WORKSPACE_ID: scope }
+    detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env
   })
   worker.unref()
   return new Promise((resolve, reject) => {
@@ -50,7 +44,7 @@ async function workspace(start = false) {
     return socket
   } catch (err) {
     if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
-    if (headless) {
+    if (outside) {
       if (!start) return
       boot ??= startBackend(err.code === 'ECONNREFUSED')
       await boot
@@ -62,15 +56,30 @@ async function workspace(start = false) {
   }
 }
 
-async function list() {
-  const socket = await workspace()
+async function hostRequest(payload, start = false) {
+  const socket = await workspace(start)
   if (!socket) return []
-  socket.write('{"list":true}\n')
   try {
+    socket.write(JSON.stringify(payload) + '\n')
     return await readReply(socket)
   } finally {
     socket.destroy()
   }
+}
+
+const list = () => hostRequest({ list: true })
+
+async function register(args, detach) {
+  if (!uuid.test(self)) throw Error('Run ekko attach or detach inside a Codex or Claude Code session')
+  const id = self.toLowerCase()
+  if (args.length > 1 || (args.length && args[0].toLowerCase() !== id)) {
+    throw Error('Only the current session can attach or detach itself')
+  }
+  if (detach) return deliver([id], { stop: true, detach: true })
+  // Older hosts treat a request containing "provider" as permission to open another terminal.
+  const row = await hostRequest({ attach: id, native: claudeId ? 'cc' : 'codex', cwd: process.cwd() }, true)
+  if (row.sessionId !== id) throw Error('The installed Ekko host does not support self-attachment')
+  console.log(id)
 }
 
 async function resolveIds(ids) {
@@ -108,6 +117,7 @@ async function start(provider, fullAccess) {
 }
 
 async function startAll(args) {
+  if (outside && process.platform === 'win32') throw Error('Open a new integrated terminal in a VS Code workspace with Ekko enabled')
   const fullAccess = args.includes('--full-access')
   if (fullAccess) args.splice(args.indexOf('--full-access'), 1)
   // PowerShell splits "codex: 2" into two arguments. Check all groups before launching.
@@ -149,12 +159,6 @@ async function startAll(args) {
   }
 }
 
-function request(pipe, payload) {
-  // Windows named pipes cannot half-close. Keep the pipe open for the reply.
-  const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
-  return readReply(socket)
-}
-
 async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
@@ -175,8 +179,18 @@ async function deliver(ids, payload) {
 
 const [action, ...args] = process.argv.slice(2)
 try {
+  // Agent tools can change directory after registration. Retain the original workspace.
+  if (outside && uuid.test(self) && action && action !== '--help') {
+    try {
+      scope = await request(ownerPipe(self), { scope: true })
+    } catch (error) {
+      if (!['ENOENT', 'ECONNREFUSED'].includes(error.code)) throw error
+    }
+  }
   if (!action || action === '--help') {
     console.log(usage)
+  } else if (['attach', '--attach', 'detach', '--detach'].includes(action)) {
+    await register(args, action.endsWith('detach'))
   } else if (action === '--start') {
     await startAll(args)
   } else if (action === '--list' && !args.length) {
