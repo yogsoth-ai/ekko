@@ -1,56 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { join, resolve, isAbsolute } from 'node:path'
+import { resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pipeFor, workspacePipe, requests } from './pipe.mjs'
-
-function terminalOptions(vscode, provider, cwd, terminalId, bridge, scope) {
-  const env = {
-    EKKO_BRIDGE: bridge, EKKO_TERMINAL_ID: terminalId, EKKO_WORKSPACE_ID: scope,
-    CODEX_THREAD_ID: null, CODEX_SESSION_ID: null, CODEX_TOOL_CALL_ID: null,
-    CLAUDE_CODE_MESSAGING_SOCKET: null, CLAUDE_CODE_MESSAGING_TOKEN: null
-  }
-  let command
-  if (provider === 'pi') {
-    env.EKKO_PI = join(import.meta.dirname, 'pi.mjs')
-    command = 'pi -e $env:EKKO_PI'
-  } else if (provider === 'cc') {
-    // Avoid a detached npm update check for every terminal in a batch.
-    env.DISABLE_AUTOUPDATER = '1'
-    const hook = { type: 'command', command: 'node', args: [join(import.meta.dirname, 'claude.mjs')] }
-    const events = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt']
-    const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [hook] }]]))
-    // The inbox remains a child of Claude for the session, with its own scoped credentials.
-    hooks.SessionStart[0].hooks = [{ ...hook, async: true, timeout: 604800 }]
-    // Windows PowerShell 5.1 can split even quoted JSON at spaces in an npm path.
-    env.EKKO_SETTINGS = JSON.stringify({ hooks }).replaceAll(' ', '\\u0020').replaceAll('"', '\\"')
-    env.EKKO_SESSION_ID = randomUUID()
-    command = 'claude --session-id $env:EKKO_SESSION_ID --settings $env:EKKO_SETTINGS'
-  } else {
-    env.EKKO_CODEX = join(import.meta.dirname, 'codex.mjs')
-    command = 'node $env:EKKO_CODEX'
-  }
-  return {
-    name: 'Ekko ' + provider + ' ' + terminalId.slice(0, 8),
-    iconPath: new vscode.ThemeIcon('gitlens-commit-view'),
-    cwd, env, isTransient: true,
-    shellPath: join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-    shellArgs: ['-NoProfile', '-NoLogo', '-Command', command]
-  }
-}
+import { terminalOptions } from './launch.mjs'
 
 export function serve(vscode, scope) {
   const terminals = new Map()
   const closed = vscode.window.onDidCloseTerminal(terminal => terminals.get(terminal)?.exited())
 
-  async function start(provider, cwd, receipt) {
+  async function start({ provider, cwd, fullAccess }, receipt) {
     if (!['codex', 'cc', 'pi'].includes(provider)) throw Error('Unknown agent')
     if (!isAbsolute(cwd) || !vscode.workspace.getWorkspaceFolder(vscode.Uri.file(resolve(cwd)))) {
       throw Error('Start agents from a folder in this VS Code workspace')
     }
     const terminalId = randomUUID()
-    const bridge = '\\\\.\\pipe\\ekko-bridge-' + randomUUID()
+    const bridge = pipeFor(scope, terminalId, 'bridge')
     const listener = createServer()
     const entry = { close }
     let terminal, peer, server
@@ -86,7 +52,10 @@ export function serve(vscode, scope) {
     receipt.once('close', abandon)
     try {
       await once(listener.listen(bridge), 'listening', { signal: cancel.signal })
-      terminal = vscode.window.createTerminal(terminalOptions(vscode, provider, cwd, terminalId, bridge, scope))
+      terminal = vscode.window.createTerminal({
+        ...terminalOptions({ provider, cwd, terminalId, bridge, scope, fullAccess: fullAccess === true }),
+        iconPath: new vscode.ThemeIcon('gitlens-commit-view')
+      })
       terminals.set(terminal, entry)
       const [connected] = await once(listener, 'connection', { signal: cancel.signal })
       peer = connected
@@ -127,7 +96,7 @@ export function serve(vscode, scope) {
       const reply = Array.from(terminals.values(), entry => entry.row).filter(Boolean)
       socket.end(JSON.stringify({ reply }))
     } else {
-      return start(request.provider, request.cwd, socket)
+      return start(request, socket)
     }
   })
   server.on('error', err => console.error('Ekko workspace host:', err.message))

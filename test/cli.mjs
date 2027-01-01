@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { mkdtempSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import test from 'node:test'
 import { promisify } from 'node:util'
 import { attach } from '../vscode/bridge.mjs'
@@ -17,7 +17,7 @@ const entry = resolve(import.meta.dirname, '../bin/ekko.mjs')
 test('full IDs need the correct workspace even when connecting directly to an adapter', async t => {
   const id = randomUUID()
   const scope = randomUUID()
-  const address = '\\\\.\\pipe\\ekko-test-' + randomUUID()
+  const address = pipeFor(scope, id, 'bridge')
   const control = createServer()
   await once(control.listen(address), 'listening')
   const connected = once(control, 'connection')
@@ -140,6 +140,13 @@ test('launch real terminal options, route by native ID and clean up both ways', 
   assert.equal(terminals.size, 0)
   forceId = undefined
 
+  const privileged = (await ekko('--start', '--full-access', 'codex', 'cc')).stdout.trim().split(/\r?\n/)
+  const [codex, claude] = privileged.map(id => [...terminals.keys()].find(t => t.id === id).options)
+  assert.equal(codex.env.EKKO_FULL_ACCESS, '1')
+  assert.match(claude.shellArgs.join(' '), /--dangerously-skip-permissions/)
+  await ekko('--close', ...privileged)
+  assert.equal(terminals.size, 0)
+
   const start = await ekko('--start', 'codex:2', 'cc:', '3', 'pi')
   const ids = start.stdout.trim().split(/\r?\n/)
   assert.equal(new Set(ids).size, 6)
@@ -154,6 +161,9 @@ test('launch real terminal options, route by native ID and clean up both ways', 
     assert.equal(terminal.options.iconPath.id, 'gitlens-commit-view')
     assert.equal(terminal.options.cwd, cwd)
     assert.equal(terminal.options.isTransient, true)
+    assert.ok(isAbsolute(terminal.options.shellPath))
+    assert.notEqual(terminal.options.env.EKKO_FULL_ACCESS, '1')
+    assert.doesNotMatch(terminal.options.shellArgs.join(' '), /--dangerously/)
   }
 
   const [id] = ids

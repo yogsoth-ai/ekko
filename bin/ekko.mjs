@@ -6,7 +6,8 @@ import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
 const scope = process.env.EKKO_WORKSPACE_ID
 const usage = [
-  'ekko --start <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
+  'ekko --start [--full-access] <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
+  '  --full-access disables approvals and sandboxing for the new Codex and Claude Code sessions',
   'ekko --list',
   'ekko --send <message> --to <id> [<id> ...]',
   'ekko --close <id> [<id> ...]'
@@ -65,10 +66,10 @@ async function resolveIds(ids) {
   return [...targets]
 }
 
-async function start(provider) {
+async function start(provider, fullAccess) {
   const socket = await workspace()
   try {
-    socket.write(JSON.stringify({ provider, cwd: process.cwd() }) + '\n')
+    socket.write(JSON.stringify({ provider, cwd: process.cwd(), fullAccess }) + '\n')
     const id = await readReply(socket)
     if (!uuid.test(id)) throw Error('Invalid session UUID from terminal')
     socket.on('error', () => socket.destroy())
@@ -81,6 +82,8 @@ async function start(provider) {
 }
 
 async function startAll(args) {
+  const fullAccess = args.includes('--full-access')
+  if (fullAccess) args.splice(args.indexOf('--full-access'), 1)
   // PowerShell splits "codex: 2" into two arguments. Check all groups before launching.
   const groups = args.join(' ').replace(/\s*:\s*/g, ':').split(/\s+/).map(spec => {
     const match = /^(codex|cc|pi)(?::([1-9]\d*))?$/.exec(spec)
@@ -106,7 +109,7 @@ async function startAll(args) {
   try {
     for (const { provider, count } of groups) {
       for (let i = 0; i < count; i++) {
-        batch.push(start(provider))
+        batch.push(start(provider, fullAccess))
         if (batch.length === 3) await collect()
       }
     }

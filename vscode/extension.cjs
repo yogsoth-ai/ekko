@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto')
 const { existsSync } = require('node:fs')
-const { join, resolve } = require('node:path')
+const { delimiter, join, resolve } = require('node:path')
 const vscode = require('vscode')
 
 // A VSIX installed in a profile can be restricted to one local folder at packaging time.
@@ -12,7 +12,7 @@ function matchesFolder(target) {
 }
 
 exports.activate = async context => {
-  if (process.platform !== 'win32' || !vscode.workspace.isTrusted) return
+  if (!['win32', 'linux'].includes(process.platform) || !vscode.workspace.isTrusted) return
   const target = context.extension.packageJSON.ekkoWorkspace
   if (target !== undefined && !matchesFolder(target)) return
   const { serve } = await import('./terminals.mjs')
@@ -27,7 +27,8 @@ exports.activate = async context => {
   env.persistent = false
   env.replace('EKKO_WORKSPACE_ID', scope)
   const cli = join(context.extensionPath, 'cli')
-  if (existsSync(join(cli, 'ekko.ps1'))) env.prepend('PATH', cli + ';')
+  const command = process.platform === 'win32' ? 'ekko.ps1' : 'ekko'
+  if (existsSync(join(cli, command))) env.prepend('PATH', cli + delimiter)
   if (target !== undefined) {
     const watch = vscode.workspace.onDidChangeWorkspaceFolders(() => {
       if (matchesFolder(target)) return

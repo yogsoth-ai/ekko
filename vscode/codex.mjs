@@ -1,18 +1,21 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { attach } from './bridge.mjs'
+import { nativeCommand, codexClient } from './launch.mjs'
 import manifest from './package.json' with { type: 'json' }
 
-const shell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+function launch(argv, options) {
+  const [file, ...args] = nativeCommand(argv)
+  return spawn(file, args, options)
+}
+
 const token = randomBytes(32).toString('hex')
 const digest = createHash('sha256').update(token).digest('hex')
 // Inherit the VS Code console so closing its tab also closes the app server on Windows.
-const server = spawn(shell, ['-NoProfile', '-Command',
-  'codex app-server --listen ws://127.0.0.1:0 --ws-auth capability-token --ws-token-sha256 ' + digest
-])
+const server = launch(['codex', 'app-server', '--listen', 'ws://127.0.0.1:0',
+  '--ws-auth', 'capability-token', '--ws-token-sha256', digest])
 let tui, ws, bridge, stopped
 function stop() {
   if (stopped) return
@@ -82,9 +85,8 @@ async function run() {
   ws.onclose = stop
   await rpc('initialize', { clientInfo: { name: 'ekko', version: manifest.version } })
   ws.send(JSON.stringify({ method: 'initialized' }))
-  tui = spawn(shell, ['-NoProfile', '-Command',
-    'codex --remote ' + url + ' --remote-auth-token-env EKKO_CODEX_AUTH'
-  ], { stdio: 'inherit', env: { ...process.env, EKKO_CODEX_AUTH: token } })
+  tui = launch(codexClient(url, process.env.EKKO_FULL_ACCESS === '1'),
+    { stdio: 'inherit', env: { ...process.env, EKKO_CODEX_AUTH: token } })
   await once(tui, 'exit')
 }
 

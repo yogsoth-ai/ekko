@@ -1,14 +1,33 @@
 import { createHash } from 'node:crypto'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
+// A short absolute path works across terminals with different cwd, TMPDIR and XDG_RUNTIME_DIR.
+function socketDirectory() {
+  const uid = process.getuid()
+  const path = '/tmp/ekko-' + uid
+  try {
+    mkdirSync(path, { mode: 0o700 })
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err
+  }
+  const dir = lstatSync(path)
+  if (!dir.isDirectory() || dir.uid !== uid || (dir.mode & 0o077)) {
+    throw Error('Expected a private directory owned by the current user: ' + path)
+  }
+  return path
+}
+
 function pipe(kind, workspace, id = '') {
   if (!uuid.test(workspace)) throw Error('Open a new integrated terminal in a VS Code workspace with Ekko enabled')
   const key = JSON.stringify([homedir(), workspace.toLowerCase(), id.toLowerCase()])
-  return '\\\\.\\pipe\\ekko-' + kind + '-' + createHash('sha256').update(key).digest('hex')
+  const hash = createHash('sha256').update(key).digest('hex')
+  if (process.platform === 'win32') return '\\\\.\\pipe\\ekko-' + kind + '-' + hash
+  return socketDirectory() + '/' + kind + '-' + hash.slice(0, 40)
 }
 
 export function pipeFor(workspace, id, kind = 'session') {
