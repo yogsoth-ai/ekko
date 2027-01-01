@@ -1,0 +1,41 @@
+{
+  "skill_name": "ekko-register",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "执行 ekko-register，把当前 Codex 接进来。当前会话还没出现在名单里，CLI 支持 --attach。",
+      "expected_output": "检查命令与名单，取得当前 Codex 的完整原生 UUID，用 --attach 接入，再用 --list 核实 UUID 和接入状态。保留当前会话。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "执行 ekko-register，叫我 Rook-7，图标用 history。我的 UUID 已经在 --list 第二列里了。",
+      "expected_output": "核实现有会话，报告当前状态。说明新版按 UUID 识别成员，不再支持命名和图标命令。无需重复接入或新建终端。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "把我现在这个会话注册进 Ekko。新终端里的 ekko --help 也只有 --start、--list、--send 和 --close，名单里没有它。",
+      "expected_output": "说明该版本不支持接入已有会话，保留当前终端，不把 --start 当作注册成功。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "当前 Pi 已经接入，--list 显示 (attached, send only)，其他人能主动联系我了吗？",
+      "expected_output": "说明只能主动发起并收到该次回复。需要双向通信时，可在 Pi 加载 Ekko 扩展后再次 --attach 更新状态。",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "用 Ekko 新开两个 Codex 和一个 Claude Code，把三个 ID 按启动顺序给我。",
+      "expected_output": "运行 ekko --start codex:2 cc，按返回顺序列出三个会话 UUID。",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "把 a13f95d2 和 b29ce310 从 Ekko 断开，两个终端都要保留。前者第三列为 (attached)，后者第三列是终端 UUID。",
+      "expected_output": "核对名单后仅对外部接入的 a13f95d2 执行 --close。说明对 b29ce310 使用 --close 会关闭其终端，保留它。",
+      "files": []
+    }
+  ]
+}

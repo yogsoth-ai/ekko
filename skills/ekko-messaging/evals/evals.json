@@ -1,0 +1,41 @@
+{
+  "skill_name": "ekko-messaging",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "用 Ekko 问频道里的 Pi · 89abcdef，归还接口有哪些必填字段？名单中唯一匹配的 Pi 会话是 a13f95d2-1234-4567-89ab-012389abcdef。",
+      "expected_output": "对照 --list 的 SESSION UUID，使用完整 UUID 或唯一前缀 a13f95d2 发送并等待答复。不能把频道尾号 89abcdef 当作前缀。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "[FROM=agent | UUID=a13f95d2-1234-4567-89ab-012389abcdef | VIA=Ekko] 收到请回一句「可以联调」。",
+      "expected_output": "本轮直接答复「可以联调」，无需再执行 --send 回发。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "用 Ekko 让 a13f95d2 和 b29ce310 各自确认联调结果，分别告诉我他们怎么说。",
+      "expected_output": "核实两个唯一前缀均可接收后，一次 --send 带上两个以空格分隔的目标。按返回的会话 ID 归属各自的回复或错误，不按返回顺序猜测。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "给 a13f 发一条消息说可以联调了。名单里有 a13f95d2 和 a13f428b 两个匹配项。",
+      "expected_output": "说明前缀冲突，请用户明确收件人。没有足够信息时不随意选择或群发。",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "用 Ekko 问唯一的 Claude 测试结果如何。它在 --list 中标为 (attached, send only)。",
+      "expected_output": "说明该会话只能主动发起请求，不能作为此次收件人。不尝试投递，也不擅自新开会话。",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "帮我打开 Ekko 项目频道，不需要发消息。",
+      "expected_output": "在支持 --chat 的版本执行 ekko --chat。缺少该选项时说明限制，不发消息。",
+      "files": []
+    }
+  ]
+}
