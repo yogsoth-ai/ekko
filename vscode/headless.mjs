@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { relative } from 'node:path'
-import { pipeFor, workspacePipe } from './pipe.mjs'
+import { listenLocal, pipeFor, workspacePipe } from './pipe.mjs'
 import { createHost } from './terminals.mjs'
 
 const scope = process.env.EKKO_WORKSPACE_ID
@@ -32,15 +32,15 @@ const host = createHost(scope, {
   }
 })
 
-host.server.once('error', err => {
-  // Two simultaneous first launches can race. Both clients use the winner.
-  process.send({ error: err.code === 'EADDRINUSE' ? undefined : err.message })
-  process.disconnect()
-})
-host.server.listen(workspacePipe(scope), () => {
+try {
+  await listenLocal(host.server, workspacePipe(scope))
   process.send({ ready: true })
-  process.disconnect()
   // Open terminals and in-flight requests keep the process alive after startup.
   setTimeout(() => host.server.unref(), 2000)
-})
+} catch (err) {
+  // Two simultaneous first launches can race. Both clients use the winner.
+  process.send({ error: err.code === 'EADDRINUSE' ? undefined : err.message })
+} finally {
+  process.disconnect()
+}
 for (const signal of ['SIGTERM', 'SIGINT', 'beforeExit']) process.once(signal, host.dispose)

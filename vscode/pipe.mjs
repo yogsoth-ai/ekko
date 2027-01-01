@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdirSync } from 'node:fs'
+import { once } from 'node:events'
+import { lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
@@ -46,6 +47,28 @@ export function workspacePipe(workspace) {
 }
 
 export const ownerPipe = id => pipe('owner', id)
+
+// A SIGKILL leaves a Unix socket behind. Never unlink a live listener or a replacement.
+export async function listenLocal(server, address, signal) {
+  if (process.platform === 'linux') {
+    const before = lstatSync(address, { throwIfNoEntry: false })
+    if (before?.isSocket()) {
+      const socket = connect(address)
+      try {
+        await once(socket, 'connect', { signal })
+      } catch (err) {
+        const after = lstatSync(address, { throwIfNoEntry: false })
+        if (err.code === 'ECONNREFUSED' && after?.ino === before.ino && after.dev === before.dev) {
+          unlinkSync(address)
+        } else if (err.code !== 'ENOENT') throw err
+      } finally {
+        socket.destroy()
+      }
+    }
+  }
+  signal?.throwIfAborted()
+  await once(server.listen(address), 'listening', { signal })
+}
 
 export async function readReply(socket) {
   socket.setEncoding('utf8')

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { directoryScope, ownerPipe, pipeFor, readReply, request, uuid, workspacePipe } from '../vscode/pipe.mjs'
 import { claudeSettingsPath } from '../vscode/launch.mjs'
@@ -22,8 +22,7 @@ const usage = [
 ].join('\n')
 
 let boot
-function startBackend(stale) {
-  if (stale) rmSync(workspacePipe(scope), { force: true })
+function startBackend() {
   const env = { ...process.env, EKKO_WORKSPACE_ID: scope }
   // The shared host must not inherit the first caller's private inbox or identity.
   for (const name of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CLAUDECODE',
@@ -48,7 +47,7 @@ async function workspace(start = false) {
     if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
     if (outside) {
       if (!start) return
-      boot ??= startBackend(err.code === 'ECONNREFUSED')
+      boot ??= startBackend()
       await boot
       const started = await workspace()
       if (!started) throw Error('Could not connect to the Ekko backend')
@@ -165,6 +164,9 @@ async function deliver(ids, payload) {
   if (!ids.length) throw Error(usage)
   // Validate the full list before sending anything.
   const unique = await resolveIds(ids)
+  if (payload.text && self && unique.includes(self.toLowerCase())) {
+    throw Error('Sending to your own session would wait for the current turn. Select another session.')
+  }
   const targets = unique.map(id => ({ id, pipe: pipeFor(scope, id, payload.stop ? 'close' : 'session') }))
   await Promise.all(targets.map(async ({ id, pipe }) => {
     const label = '[' + id + '] '

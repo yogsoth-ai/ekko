@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { ownerPipe, pipeFor, request, requests, uuid } from './pipe.mjs'
+import { listenLocal, ownerPipe, pipeFor, request, requests, uuid } from './pipe.mjs'
 import { attach } from './bridge.mjs'
 
 const event = JSON.parse(readFileSync(0, 'utf8'))
@@ -25,7 +25,7 @@ function hook(event) {
   }) + '\n')
 }
 
-function listen(cwd) {
+async function listen(cwd) {
   const { CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token } = process.env
   if (!inbox || !token) throw Error('Claude Code messaging is unavailable')
   let pending, busy = false
@@ -81,9 +81,14 @@ function listen(cwd) {
       socket.on('error', err => finish(err.message))
     })
   }
-  events.listen(hooks, () => {
-    if (bridge) attach(process.env, id, ask, () => events.close())
-  })
+  try {
+    await listenLocal(events, hooks)
+  } catch (err) {
+    // SessionStart can run again after compaction with the same UUID.
+    if (err.code === 'EADDRINUSE') return
+    throw err
+  }
+  if (bridge) attach(process.env, id, ask, () => events.close())
 }
 
-hook(event)
+await hook(event)

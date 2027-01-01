@@ -16,6 +16,19 @@ const exec = promisify(execFile)
 const cli = join(import.meta.dirname, '../bin/ekko.mjs')
 const linux = { skip: process.platform !== 'linux' }
 
+async function abandonedSocket(env, id, kind) {
+  // Socket names also depend on HOME. Bind in the same isolated environment as the target.
+  const orphan = [
+    'import { createServer } from "node:net"',
+    'import { ownerPipe, pipeFor } from "./vscode/pipe.mjs"',
+    'const [id, kind] = process.argv.slice(1)',
+    'const address = kind === "owner" ? ownerPipe(id) : pipeFor(id, id, kind)',
+    'createServer().listen(address, () => process.kill(process.pid, "SIGKILL"))'
+  ].join('\n')
+  await assert.rejects(exec(process.execPath, ['--input-type=module', '-e', orphan, id, kind],
+    { env, cwd: join(import.meta.dirname, '..') }), { signal: 'SIGKILL' })
+}
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'Ekko attach '))
   const work = join(root, 'work')
@@ -78,8 +91,11 @@ test('a native Codex self-attaches once, sends through its own queue and survive
     'event({type:"item_completed", thread_id:id,turn_id:"one", item:{type:"UserMessage",content:[{type:"text",text:args[4]}]}})',
     'event({type:"task_complete",turn_id:"one",last_agent_message:"answer: "+args[4]})'
   ].join('\n'), { mode: 0o700 })
+  // A previous host was killed without a chance to unlink its Unix sockets.
+  await abandonedSocket(env, id, 'owner')
   assert.equal(await session('attach'), id)
   assert.equal(await session('--attach', id), id)
+  await assert.rejects(session('--send', 'loop', '--to', id.slice(0, 10)), /own session/i)
   const rows = (await ekko('--list')).split(/\r?\n/)
   assert.deepEqual(rows.slice(1), ['codex\t' + id + '\t(attached)'])
   assert.equal(await call(me, sub)('--list'), rows.join('\n'))
@@ -133,6 +149,7 @@ test('native Claude accepts Ekko turns only after attach and matches the right S
     const [code] = await once(proc, 'exit')
     assert.equal(code, 0)
   }
+  if (process.platform === 'linux') await abandonedSocket(env, id, 'claude')
   const listener = hook('SessionStart')
   t.after(() => {
     listener.kill()

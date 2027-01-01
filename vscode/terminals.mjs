@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { resolve, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ownerPipe, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
+import { listenLocal, ownerPipe, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 import { terminalOptions } from './launch.mjs'
 import { sessionServer } from './bridge.mjs'
 import { claudeSession, codexSession } from './existing.mjs'
@@ -63,7 +63,7 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
     try {
       for (const [server, address] of [[owner, ownerPipe(id)], [stop, pipeFor(scope, id, 'close')],
         [messages, pipeFor(scope, id)]]) {
-        await once(server.listen(address), 'listening', { signal: cancel.signal })
+        await listenLocal(server, address, cancel.signal)
       }
       entry.row = { provider, sessionId: id, terminalId: '(attached)' }
       timer = setInterval(async () => {
