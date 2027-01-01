@@ -26,7 +26,7 @@ exports.activate = async context => {
   const env = context.environmentVariableCollection
   env.persistent = false
   env.replace('EKKO_WORKSPACE_ID', scope)
-  const cli = join(context.extensionPath, 'cli')
+  const cli = join(context.extensionPath, process.platform === 'win32' ? 'cli' : 'cli/bin')
   const command = process.platform === 'win32' ? 'ekko.ps1' : 'ekko'
   if (existsSync(join(cli, command))) env.prepend('PATH', cli + delimiter)
   if (target !== undefined) {

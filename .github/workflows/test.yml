@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Ensure tmux is available
+        run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+      - name: Test routing, headless sessions and installation
+        run: npm test
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

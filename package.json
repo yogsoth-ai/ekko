@@ -8,8 +8,8 @@
     "ekko": "bin/ekko.mjs"
   },
   "scripts": {
-    "setup": "powershell.exe -NoProfile -NonInteractive -File scripts/setup.ps1",
-    "setup:workspace": "powershell.exe -NoProfile -NonInteractive -File scripts/install-workspace.ps1",
+    "setup": "node scripts/setup.mjs",
+    "setup:workspace": "node scripts/setup.mjs --workspace",
     "preview": "node test/desktop.cjs --preview",
     "test": "node --test test/cli.mjs test/linux.mjs",
     "check:desktop": "node test/desktop.cjs",
@@ -19,6 +19,7 @@
   "files": [
     "bin/ekko.mjs",
     "vscode/",
+    "scripts/setup.mjs",
     "scripts/*.ps1",
     "test/"
   ],

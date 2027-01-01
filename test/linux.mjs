@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
@@ -62,8 +62,8 @@ test('a trusted Linux Remote window exposes its own backend and CLI to new termi
   })
   cpSync(join(import.meta.dirname, '../vscode'), folder, { recursive: true })
   mkdirSync(join(folder, 'node_modules'))
-  mkdirSync(join(folder, 'cli'))
-  writeFileSync(join(folder, 'cli/ekko'), '')
+  mkdirSync(join(folder, 'cli/bin'), { recursive: true })
+  writeFileSync(join(folder, 'cli/bin/ekko'), '')
   const binding = join(folder, 'node_modules/vscode.js')
   writeFileSync(binding, 'module.exports = {}')
   const require = createRequire(import.meta.url)
@@ -88,7 +88,7 @@ test('a trusted Linux Remote window exposes its own backend and CLI to new termi
   vscode.workspace.isTrusted = true
   await activate(context)
   assert.ok(env.EKKO_WORKSPACE_ID)
-  assert.equal(env.PATH, join(folder, 'cli') + ':')
+  assert.equal(env.PATH, join(folder, 'cli/bin') + ':')
   const { stdout } = await exec(process.execPath, [entry, '--list'], { env: { ...process.env, ...env } })
   assert.match(stdout, /^AGENT\tSESSION UUID/)
 })
@@ -150,4 +150,31 @@ test('a missing tmux reports the dependency and leaves no registered session', o
   await assert.rejects(exec(process.execPath, [entry, '--start', 'codex'], { cwd: root, env, timeout: 5000 }), /tmux/)
   const { stdout } = await exec(process.execPath, [entry, '--list'], { cwd: root, env })
   assert.equal(stdout.trim().split(/\r?\n/).length, 1)
+})
+
+test('npm setup installs a usable Linux command and a relocatable workspace with spaces', onLinux, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'Ekko install '))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cwd = join(import.meta.dirname, '..')
+  const prefix = join(root, 'user prefix')
+  const setup = (target, ...args) => exec('npm', ['run', target, '--', ...args], { cwd })
+  await setup('setup', prefix)
+  const { stdout } = await exec(join(prefix, 'bin/ekko'), ['--help'], { cwd: root })
+  assert.match(stdout, /--start.*--full-access/)
+  await setup('setup:workspace', root)
+  const extension = join(root, '.vscode/extensions/ekko-terminals')
+  const manifest = createRequire(import.meta.url)(join(extension, 'package.json'))
+  assert.ok(existsSync(join(extension, manifest.main)))
+  assert.equal(manifest.publisher, 'yogsoth-ai')
+  const cmd = join(extension, 'cli/bin/ekko')
+  assert.equal((await exec(cmd, ['--help'], { cwd: root })).stdout, stdout)
+  await setup('setup:workspace', root)
+  const other = join(root, 'other')
+  mkdirSync(join(other, '.vscode/extensions/ekko-terminals'), { recursive: true })
+  await assert.rejects(setup('setup:workspace', other), /another extension/i)
+  const external = join(root, 'external')
+  mkdirSync(external)
+  symlinkSync(other, join(external, '.vscode'))
+  await assert.rejects(setup('setup:workspace', external), /link/i)
+  assert.ok(!existsSync(join(other, 'extensions')))
 })
