@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 
 // Only fixed commands, generated values or references to environment variables go to PowerShell.
@@ -13,6 +15,31 @@ export function codexClient(url, fullAccess) {
   const args = ['codex', '--remote', url, '--remote-auth-token-env', 'EKKO_CODEX_AUTH']
   if (fullAccess) args.push('--dangerously-bypass-approvals-and-sandbox')
   return args
+}
+
+function claudeSettings(fullAccess, native) {
+  const hook = { type: 'command', command: 'node', args: [join(import.meta.dirname, 'claude.mjs')] }
+  const events = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt']
+  if (native) events.push('SessionEnd')
+  const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [hook] }]]))
+  hooks.SessionStart[0].hooks = [{ ...hook, async: true, timeout: 604800 }]
+  return JSON.stringify(fullAccess ? { hooks, sandbox: { enabled: false } } : { hooks })
+}
+
+// A file path works in both Bash and PowerShell, including installations in paths with spaces.
+// Only hook definitions and the requested sandbox setting go into this cache.
+export function claudeSettingsPath(fullAccess) {
+  const body = claudeSettings(fullAccess, true)
+  const hash = createHash('sha256').update(body).digest('hex').slice(0, 20)
+  const dir = join(homedir(), '.cache', 'ekko')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = join(dir, 'claude-' + hash + '.json')
+  try {
+    writeFileSync(file, body, { flag: 'wx', mode: 0o600 })
+  } catch (err) {
+    if (err.code !== 'EEXIST' || readFileSync(file, 'utf8') !== body) throw err
+  }
+  return file
 }
 
 export function terminalOptions({ provider, cwd, terminalId, bridge, scope, fullAccess }, platform = process.platform) {
@@ -32,11 +59,7 @@ export function terminalOptions({ provider, cwd, terminalId, bridge, scope, full
     argv = ['pi', '-e', argument('EKKO_PI', join(import.meta.dirname, 'pi.mjs'))]
   } else if (provider === 'cc') {
     env.DISABLE_AUTOUPDATER = '1'
-    const hook = { type: 'command', command: 'node', args: [join(import.meta.dirname, 'claude.mjs')] }
-    const events = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt']
-    const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [hook] }]]))
-    hooks.SessionStart[0].hooks = [{ ...hook, async: true, timeout: 604800 }]
-    let settings = JSON.stringify(fullAccess ? { hooks, sandbox: { enabled: false } } : { hooks })
+    let settings = claudeSettings(fullAccess, false)
     // PowerShell 5.1 can split even quoted JSON at spaces in an npm path.
     if (platform === 'win32') settings = settings.replaceAll(' ', '\\u0020').replaceAll('"', '\\"')
     env.EKKO_SESSION_ID = randomUUID()

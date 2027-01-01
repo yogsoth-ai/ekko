@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { ownerPipe, pipeFor, workspacePipe, requests, uuid } from './pipe.mjs'
 import { terminalOptions } from './launch.mjs'
 import { sessionServer } from './bridge.mjs'
-import { codexSession } from './existing.mjs'
+import { claudeSession, codexSession } from './existing.mjs'
 
 export function serve(vscode, scope) {
   const host = createHost(scope, {
@@ -30,11 +30,11 @@ export function createHost(scope, { contains, open, keepDisconnected = false }) 
   let stopped = false
 
   async function register({ attach: id, native: provider, cwd }) {
-    if (!uuid.test(id) || provider !== 'codex') throw Error('Expected a native Codex session')
+    if (!uuid.test(id) || !['codex', 'cc'].includes(provider)) throw Error('Expected a native Codex or Claude session')
     if (!inside(cwd)) throw Error('Run ekko attach in the target workspace')
     const current = list().find(row => row.sessionId === id)
     if (current) return current
-    const native = await codexSession(id)
+    const native = provider === 'cc' ? await claudeSession(id, scope) : await codexSession(id)
     if (!inside(native.cwd)) throw Error('Session is outside this workspace. Attach in its original directory.')
     if (stopped || terminals.has(id)) throw Error('Session closed or already attaching')
     const cancel = new AbortController()

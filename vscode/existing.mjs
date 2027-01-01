@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { nativeCommand } from './launch.mjs'
+import { pipeFor, request } from './pipe.mjs'
 
 async function files(dir) {
   try {
@@ -125,5 +126,20 @@ export async function codexSession(id) {
       }
       return follow(file, post, codexReply(id, prompt), signal)
     }
+  }
+}
+
+export async function claudeSession(id, scope) {
+  const address = pipeFor(id, id, 'claude')
+  const probe = () => request(address, { info: true }, AbortSignal.timeout(2000))
+  const info = await probe().catch(() => null)
+  if (info?.id !== id) {
+    throw Error('Claude needs its Ekko hook. Start with claude --settings "$(ekko claude-settings)", then run ekko attach inside Claude.')
+  }
+  if (info.scope && info.scope !== scope) throw Error('Claude belongs to another workspace')
+  return {
+    cwd: info.cwd,
+    active: async () => (await probe()).id === id,
+    ask: (text, signal) => request(address, { text, scope }, signal)
   }
 }

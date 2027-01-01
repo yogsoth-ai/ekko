@@ -1,26 +1,31 @@
 import { readFileSync } from 'node:fs'
-import { connect, createServer } from 'node:net'
-import { createInterface } from 'node:readline'
+import { connect } from 'node:net'
+import { ownerPipe, pipeFor, request, requests, uuid } from './pipe.mjs'
 import { attach } from './bridge.mjs'
 
-const { EKKO_BRIDGE: bridge, EKKO_SESSION_ID: id } = process.env
-const hooks = bridge + '-hooks'
+const event = JSON.parse(readFileSync(0, 'utf8'))
+const bridge = process.env.EKKO_BRIDGE
+const id = bridge ? process.env.EKKO_SESSION_ID : event.session_id
+const hooks = bridge ? bridge + '-hooks' : pipeFor(id, id, 'claude')
 
 function hook(event) {
   if (event.session_id !== id || event.agent_id) return
   if (event.hook_event_name === 'SessionStart') {
-    return listen()
+    return listen(event.cwd || process.cwd())
   }
   const socket = connect(hooks)
   socket.on('error', () => socket.destroy())
   socket.end(JSON.stringify({
     event: event.hook_event_name, promptId: event.prompt_id,
     prompt: event.prompt?.startsWith('[Ekko] ') ? event.prompt : undefined,
-    reply: event.last_assistant_message, error: event.error
+    reply: event.last_assistant_message,
+    error: event.hook_event_name === 'StopFailure'
+      ? event.last_assistant_message || event.error_details || event.error
+      : event.error
   }) + '\n')
 }
 
-function listen() {
+function listen(cwd) {
   const { CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token } = process.env
   if (!inbox || !token) throw Error('Claude Code messaging is unavailable')
   let pending, busy = false
@@ -31,25 +36,36 @@ function listen() {
     else pending.resolve(reply)
     pending = undefined
   }
-  const events = createServer(socket => {
-    socket.on('error', () => socket.destroy())
-    const lines = createInterface({ input: socket })
-    lines.on('error', () => socket.destroy())
-    lines.once('line', line => {
-      let data
-      try { data = JSON.parse(line) } catch { return }
-      if (data.event === 'UserPromptSubmit') {
-        busy = true
-        if (pending && data.prompt === pending.text && data.promptId) {
-          clearTimeout(pending.timer)
-          pending.promptId = data.promptId
-        }
-        return
+  const events = requests(async (data, socket) => {
+    // A native SessionStart hook stays with Claude even when Ekko detaches.
+    // Its inbox credentials never leave the hook process.
+    if (!bridge && data.info) {
+      socket.end(JSON.stringify({ reply: { id, cwd, scope: process.env.EKKO_WORKSPACE_ID } }))
+      return
+    }
+    if (!bridge && typeof data.text === 'string') {
+      if (!uuid.test(data.scope) || await request(ownerPipe(id), { scope: true }) !== data.scope) {
+        throw Error('Claude is not attached to this workspace')
       }
-      busy = false
-      if (!pending?.promptId || pending.promptId !== data.promptId) return
-      finish(data.event === 'Stop' ? null : data.error || data.event, data.reply)
-    })
+      socket.end(JSON.stringify({ reply: await ask(data.text) }))
+      return
+    }
+    if (data.event === 'SessionEnd') {
+      finish('Claude session ended')
+      events.close()
+      return
+    }
+    if (data.event === 'UserPromptSubmit') {
+      busy = true
+      if (pending && data.prompt === pending.text && data.promptId) {
+        clearTimeout(pending.timer)
+        pending.promptId = data.promptId
+      }
+      return
+    }
+    busy = false
+    if (!pending?.promptId || pending.promptId !== data.promptId) return
+    finish(data.event === 'Stop' ? null : data.error || data.event, data.reply)
   })
 
   function ask(text) {
@@ -65,7 +81,9 @@ function listen() {
       socket.on('error', err => finish(err.message))
     })
   }
-  events.listen(hooks, () => attach(process.env, id, ask, () => events.close()))
+  events.listen(hooks, () => {
+    if (bridge) attach(process.env, id, ask, () => events.close())
+  })
 }
 
-hook(JSON.parse(readFileSync(0, 'utf8')))
+hook(event)

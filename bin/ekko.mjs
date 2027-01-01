@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { writeFileSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
 import { directoryScope, ownerPipe, pipeFor, readReply, request, uuid, workspacePipe } from '../vscode/pipe.mjs'
+import { claudeSettingsPath } from '../vscode/launch.mjs'
 
 const outside = !process.env.EKKO_WORKSPACE_ID
 const claudeId = process.env.CLAUDE_CODE_SESSION_ID
@@ -12,6 +13,7 @@ let scope = outside ? directoryScope(process.cwd()) : process.env.EKKO_WORKSPACE
 const usage = [
   'ekko attach   (alias: --attach)   Run inside the current Codex or Claude Code session',
   'ekko detach   (alias: --detach)   Disconnect this session without closing its terminal',
+  'ekko claude-settings [--full-access]   Print the file path for claude --settings',
   'ekko --start [--full-access] <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   '  --full-access disables approvals and sandboxing for the new Codex and Claude Code sessions',
   'ekko --list',
@@ -189,6 +191,8 @@ try {
   }
   if (!action || action === '--help') {
     console.log(usage)
+  } else if (action === 'claude-settings' && (!args.length || (args.length === 1 && args[0] === '--full-access'))) {
+    console.log(claudeSettingsPath(args.length === 1))
   } else if (['attach', '--attach', 'detach', '--detach'].includes(action)) {
     await register(args, action.endsWith('detach'))
   } else if (action === '--start') {

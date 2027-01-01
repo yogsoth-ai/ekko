@@ -60,9 +60,9 @@ export async function readReply(socket) {
   return reply
 }
 
-export function request(pipe, payload) {
+export function request(pipe, payload, signal) {
   // Windows named pipes cannot half-close. Keep the pipe open for the reply.
-  const socket = connect(pipe, () => socket.write(JSON.stringify(payload) + '\n'))
+  const socket = connect({ path: pipe, signal }, () => socket.write(JSON.stringify(payload) + '\n'))
   return readReply(socket)
 }
 

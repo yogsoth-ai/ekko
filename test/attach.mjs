@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { createInterface } from 'node:readline'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { promisify } from 'node:util'
+import { pipeFor } from '../vscode/pipe.mjs'
 
 const exec = promisify(execFile)
 const cli = join(import.meta.dirname, '../bin/ekko.mjs')
@@ -18,7 +21,7 @@ function fixture(t) {
   const work = join(root, 'work')
   const sub = join(work, 'sub')
   mkdirSync(sub, { recursive: true })
-  const env = { ...process.env, HOME: root, CODEX_HOME: join(root, '.codex'), PATH: root + ':' + process.env.PATH }
+  const env = { ...process.env, HOME: root, USERPROFILE: root, CODEX_HOME: join(root, '.codex'), PATH: root + delimiter + process.env.PATH }
   for (const k of ['EKKO_WORKSPACE_ID', 'EKKO_BRIDGE', 'EKKO_SESSION_ID', 'CODEX_THREAD_ID',
     'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']) delete env[k]
   const call = (extra = {}, cwd = work) => async (...args) =>
@@ -93,5 +96,78 @@ test('a native Codex self-attaches once, sends through its own queue and survive
   lock.stdin.end()
   await once(lock, 'exit')
   await delay(1800)
+  assert.ok(!(await ekko('--list')).includes(id))
+})
+
+test('Claude settings install only per-invocation hooks and honor the explicit sandbox option', async t => {
+  const { ekko } = fixture(t)
+  const defaults = JSON.parse(readFileSync(await ekko('claude-settings'), 'utf8'))
+  assert.equal(defaults.sandbox, undefined)
+  const full = JSON.parse(readFileSync(await ekko('claude-settings', '--full-access'), 'utf8'))
+  assert.equal(full.sandbox.enabled, false)
+  assert.equal(full.crossSessionInbound, undefined)
+  assert.equal(full.hooks.SessionStart[0].hooks[0].async, true)
+  assert.equal(full.hooks.SessionEnd[0].hooks[0].type, 'command')
+})
+
+test('native Claude accepts Ekko turns only after attach and matches the right Stop event', async t => {
+  const { call, ekko, env, work } = fixture(t)
+  const id = randomUUID()
+  const session = call({ CLAUDE_CODE_SESSION_ID: id })
+  await assert.rejects(session('attach'), /claude-settings/)
+  assert.ok(!(await ekko('--list')).includes(id))
+  const settings = JSON.parse(readFileSync(await ekko('claude-settings', '--full-access'), 'utf8'))
+  const address = pipeFor(id, id, 'test-inbox')
+  const inbox = createServer()
+  await once(inbox.listen(address), 'listening')
+  const token = randomUUID()
+  const hook = (name, extra = {}) => {
+    const spec = settings.hooks[name][0].hooks[0]
+    const proc = spawn(spec.command, spec.args, { cwd: work, env: { ...env,
+      CLAUDE_CODE_SESSION_ID: id, CLAUDE_CODE_MESSAGING_SOCKET: address, CLAUDE_CODE_MESSAGING_TOKEN: token } })
+    proc.stdin.end(JSON.stringify({ hook_event_name: name, session_id: id, cwd: work, ...extra }))
+    return proc
+  }
+  const runHook = async (name, extra) => {
+    const proc = hook(name, extra)
+    const [code] = await once(proc, 'exit')
+    assert.equal(code, 0)
+  }
+  const listener = hook('SessionStart')
+  t.after(() => {
+    listener.kill()
+    inbox.close()
+  })
+  await delay(300)
+  assert.ok(!(await ekko('--list')).includes(id))
+  await assert.rejects(ekko('--send', 'too early', '--to', id), /Not running/)
+  assert.equal(await session('attach'), id)
+  assert.ok((await ekko('--list')).includes('cc\t' + id + '\t(attached)'))
+  const receive = once(inbox, 'connection', { signal: AbortSignal.timeout(5000) })
+  const sent = ekko('--send', 'native test', '--to', id)
+  const [peer] = await receive
+  const frames = []
+  for await (const line of createInterface({ input: peer })) frames.push(JSON.parse(line))
+  assert.equal(frames[0].token, token)
+  assert.equal(frames[1].message.content, '[Ekko] native test')
+  await runHook('UserPromptSubmit', { prompt: frames[1].message.content, prompt_id: 'expected' })
+  await runHook('Stop', { prompt_id: 'unrelated', last_assistant_message: 'wrong' })
+  await runHook('Stop', { prompt_id: 'expected', last_assistant_message: 'correct' })
+  assert.equal(await sent, 'correct')
+  const next = once(inbox, 'connection', { signal: AbortSignal.timeout(5000) })
+  const failed = assert.rejects(ekko('--send', 'error test', '--to', id), /API Error: 400 invalid payload/)
+  const [second] = await next
+  second.resume()
+  await runHook('UserPromptSubmit', { prompt: '[Ekko] error test', prompt_id: 'error' })
+  await runHook('StopFailure', { prompt_id: 'error', error: 'unknown', last_assistant_message: 'API Error: 400 invalid payload' })
+  await failed
+  assert.equal(await session('detach'), 'Detached ' + id)
+  assert.equal(listener.exitCode, null)
+  await assert.rejects(ekko('--send', 'detached', '--to', id), /Not running/)
+  assert.equal(await session('attach'), id)
+  const ended = once(listener, 'exit', { signal: AbortSignal.timeout(4000) })
+  await runHook('SessionEnd')
+  await ended
+  await delay(1700)
   assert.ok(!(await ekko('--list')).includes(id))
 })
