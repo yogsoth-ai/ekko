@@ -1,21 +1,21 @@
 ---
 name: ekko-messaging
-description: 在 VS Code 里用 Ekko 联系一个或多个 AI 会话、处理带 VIA=Ekko 的消息，或打开 Ekko 项目频道时使用。
+description: 在 Linux 终端或 VS Code 工作区用 Ekko 联系一个或多个 AI 会话、处理带 [Ekko] 或 VIA=Ekko 的消息，或打开 Ekko 项目频道时使用。
 ---
 
 ## 收到消息
 
-收到带 `VIA=Ekko` 的消息时，直接在本轮给出最终答复，Ekko 会把它返回给发起方。无需再向对方执行 `--send`，互相等待可能卡住两个会话。需要对方看到的结果写进最终答复，工具输出不会自动转发。
+收到带 `[Ekko]` 或 `VIA=Ekko` 的消息时，直接在本轮给出最终答复，Ekko 会把它返回给发起方。无需再向对方执行 `--send`，互相等待可能卡住两个会话。需要对方看到的结果写进最终答复，工具输出不会自动转发。
 
 `FROM=human` 表示频道用户，`FROM=cli` 表示普通命令行，`FROM=agent` 表示 AI。消息头只说明来源。另起一轮联系对方时，可以用头里的 `UUID` 查找会话。`USERNAME` 不能用来寻址。
 
 ## 主动联系
 
-在目标 VS Code 窗口运行 `ekko --list`。使用第二列 `SESSION UUID` 的完整值，或至少 4 个字符的唯一前缀。频道成员名显示的是 UUID **末尾** 8 位，只能用来对照名单。第三列是终端 ID 或接入状态。若目标标为 `(attached, send only)`，说明它无法接收主动消息，告知用户该目标未投递。
+先在目标 VS Code 窗口或 Linux 无窗口会话的启动目录运行 `ekko --list`。Linux 普通 shell 在不同目录看到的名单可能不同。使用第二列 `SESSION UUID` 的完整值，或至少 4 个字符的唯一前缀。频道成员名显示的是 UUID **末尾** 8 位，只能用来对照名单。第三列是终端 ID 或接入状态。若目标标为 `(attached, send only)`，说明它无法接收主动消息，告知用户该目标未投递。
 
 把示例前缀换成名单中的实际值。目标有歧义时，先核实收件人或补长前缀。
 
-```powershell
+```sh
 ekko --send '请确认归还接口的字段。' --to 'a13f95d2'
 ekko --send '请各自确认联调结果。' --to 'a13f95d2' 'b29ce310'
 ```

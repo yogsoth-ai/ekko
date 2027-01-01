@@ -1,51 +1,78 @@
 # Ekko
 
-在 Windows 的 VS Code 工作区里开启原版 Codex、Claude Code、Pi 终端，用原生会话 UUID 直接发消息。你在终端里照常输入。Ekko 不读写终端输入，不模拟按键，不绑定快捷键，也不切换活动终端。
+Ekko 让原版 Codex、Claude Code 和 Pi 在同一台机器上用会话 UUID 互发消息。Windows 和 Linux 都可以在 VS Code 工作区运行。Linux 也可以直接在 SSH 或普通终端里启动同一套后端，无需桌面、频道界面或常驻服务。
 
-## 在当前工作区启用
+准备 Node.js 22 或更新版本、npm 和需要使用的 CLI。先在目标项目中完成各 CLI 的登录、首次启动和信任确认。确保终端能找到 `codex`、`claude` 或 `pi`。
 
-使用 Windows 桌面版 VS Code 1.100 及以上版本、Node.js 22 及以上版本和 npm。先安装并登录要用的 CLI，确保 PowerShell 能找到对应的 `codex`、`claude` 或 `pi` 命令。后端使用 Node.js 内置模块，可以直接从仓库根目录安装。
+## 在 Linux 上直接使用
 
-在 Ekko 源码目录执行下面的命令，最后一个参数换成目标工作区的一个根目录。
+无窗口运行需要 `tmux`。在 Ekko 源码目录执行安装命令，默认安装到 `~/.local`。也可以用 `npm run setup -- /path/to/prefix` 选择用户可写的前缀。
+
+```bash
+npm run setup
+export PATH="$HOME/.local/bin:$PATH"
+ekko --help
+```
+
+在同一个项目目录中运行下面的 Bash 示例。第一行按启动顺序保存 Codex 和 Claude Code 的原生会话 UUID。最后一行让 Codex 通过 Ekko 询问 Claude。
+
+```bash
+mapfile -t ids < <(ekko --start codex cc)
+ekko --list
+ekko --send '请用一句话介绍你自己。' --to "${ids[1]}"
+ekko --send "请执行 ekko --send '请复述你的上一条回答。' --to ${ids[1]} 并转述结果。" --to "${ids[0]}"
+```
+
+结束这批会话时运行 `ekko --close "${ids[@]}"`。后台终端独立于启动命令。SSH 重连后进入相同目录，用 `ekko --list` 查看仍在运行的会话。关闭最后一个受管终端后，后台进程自动退出。
+
+没有 `EKKO_WORKSPACE_ID` 时，Linux 按当前用户和启动目录的实际路径隔离会话。两个独立的 shell 需要在同一目录执行命令。受管会话会继承所属工作区 ID，工具切换目录后仍能联系原来的同伴。若首次启动时有登录、信任或权限模式确认，请先在普通交互终端完成。
+
+## 在 VS Code 中使用
+
+Windows 桌面版和 Linux 工作区（含 Remote SSH）需要 VS Code 1.100 或更新版本。在 Ekko 源码目录执行与工作区所在系统对应的命令，最后一个参数换成目标工作区的根目录。
 
 ```powershell
 npm.cmd run setup:workspace -- D:\ekko
 ```
 
-在该工作区的 VS Code 扩展视图中搜索 `@recommended:workspace`，找到 **Ekko Terminals** 并点击安装。扩展需要工作区受信任。启用后**新建集成终端**，运行 `(Get-Command ekko).Source` 应指向 `.vscode\extensions\ekko-terminals\cli\ekko.ps1`。原先的终端可能仍使用旧的全局命令。
+```bash
+npm run setup:workspace -- "$HOME/project"
+```
 
-命令和扩展一起放在指定根目录的 `.vscode\extensions\ekko-terminals` 中。只有启用该扩展的窗口会给新建终端设置工作区标识，并把本地命令目录放在 PATH 前面。不会修改全局 npm 或系统 PATH。卸载时先在该工作区移除扩展，再删除这个生成目录。
+在受信任的工作区扩展视图中搜索 `@recommended:workspace`，安装 **Ekko Terminals**，然后**新建集成终端**。Windows 用 `(Get-Command ekko).Source` 确认命令指向 `cli\ekko.ps1`，Linux 用 `command -v ekko` 确认指向 `cli/bin/ekko`。扩展和命令都放在项目的 `.vscode/extensions/ekko-terminals`，仅在启用扩展的窗口里设置终端环境。卸载时先移除工作区扩展，再删除生成目录。
 
-## 用法
-
-在已加载 Ekko Terminals 的工作区集成终端中运行。下面的 PowerShell 示例分别打开一个 Codex、Claude Code 和 Pi，按启动顺序返回三个会话 ID。
+下面的 PowerShell 示例在窗口中打开三个原版终端。Ekko 不模拟按键，也不切换焦点。需要结束这批会话时运行 `ekko --close $ids`。
 
 ```powershell
 $ids = @(ekko --start codex cc pi)
 ekko --list
-ekko --send '请用一句话介绍你自己' --to $ids
+ekko --send '请用一句话介绍你自己。' --to $ids
 ekko --send '你收到上一条消息了吗？' --to $ids[2]
 ```
 
-需要结束这批会话时再执行下面的命令。
+同一窗口的多个根目录共享临时工作区 ID。不同窗口即使打开同一目录也相互独立。`cd` 不改变这个 ID。重载窗口后需要新建终端，已有终端里的旧 ID 会失效。工作区 ID 用于本机路由，操作系统账号仍是权限边界。
 
-```powershell
-ekko --close $ids
+## 权限和命令
+
+默认保留各 CLI 的权限配置。需要在可信环境中跳过工具审批并关闭沙箱时，在启动命令中显式添加 `--full-access`。该选项仅影响本次新开的 Codex 和 Claude Code，收到消息后调用的工具也具有当前系统用户的访问权限。
+
+```sh
+ekko --start --full-access codex cc
 ```
 
-- `--start` 支持 `codex`、`cc`、`pi`。省略数量时启动一个，`ekko --start codex:2 cc:3 pi` 会启动六个。每行输出一个会话 UUID，顺序与参数一致。启动失败会回收本批终端。启动目录必须属于当前工作区的某个根目录。
-- `--list` 列出当前 VS Code 工作区所有根目录中由 Ekko 管理的会话。第一列是类型，第二列是原生会话 UUID，第三列是创建终端时由 Ekko 分配的 UUID。VS Code 的公开 API 没有提供内部终端 UUID。
-- `--send` 和 `--close` 使用第二列的完整 ID，或至少四个字符的唯一前缀。前缀冲突时整条命令停止，补长后重试。完整 ID 和前缀都只在当前工作区内查找。
-- `--send` 等待这一轮的回答。多个目标按回复到达顺序输出，附带各自的会话 ID。同一个目标的请求依次处理。若用户正在和目标进行一轮对话，目标可能提示忙，等这一轮结束后再发。
-- `--close` 关闭指定会话及终端。手动关闭标签也会移除对应记录。原版 CLI 负责自己的历史和工具权限。Ekko 不接管原先打开的终端。
+Codex 使用 `--dangerously-bypass-approvals-and-sandbox`。Claude Code 使用 `--dangerously-skip-permissions` 并通过本次 `--settings` 设置 `sandbox.enabled=false`。Ekko 保留 Claude Code 的收信策略和管理员限制。发消息需要 CLI 能访问本机通信通道，无需把全局权限改成最高。
 
-每次激活时，一个 VS Code 窗口中的所有根目录共享一个临时工作区 ID。两个窗口即使打开相同文件夹，列表和消息也各自独立。`cd` 不会切换工作区。缺少工作区标识时，CLI 会提示打开新的集成终端。重新加载窗口后也要新建终端，旧标识随原扩展退出而失效。这个标识用于本机路由，不提供操作系统级的安全隔离。
+- `--start` 支持 `codex`、`cc`、`pi`。省略数量时启动一个，`ekko --start codex:2 cc:3 pi` 会启动六个。每行输出一个会话 UUID，顺序与参数一致。启动失败会回收本批终端。
+- `--list` 列出当前工作区的受管会话。第一列是类型，第二列是原生会话 UUID，第三列是 Ekko 分配的终端 UUID。
+- `--send` 和 `--close` 使用第二列的完整 ID 或至少四位的唯一前缀。前缀冲突时整条命令停止，补长后重试。
+- `--send` 等待本轮最终答复，多人回复按到达顺序输出并标注各自的会话 ID。同一目标的请求依次处理。收到消息时在本轮直接回复，避免反向调用造成循环等待。
+- `--close` 关闭指定会话和终端。手动关闭 VS Code 终端也会移除会话记录。若消息连接断开，失效的 ID 会从列表移除，已交给用户的 VS Code 终端会保留。
 
-每个受管终端绑定启动时的会话。需要新会话时用 `ekko --start`。在 CLI 内切换到其他会话时，Ekko 不会自动重绑。若消息连接断开，已交给你的终端会保留，失效的 ID 会从列表移除。
+Ekko 只管理自己启动的会话。要换会话，请重新执行 `--start`。在原版 CLI 内切换会话时，Ekko 不会自动重绑。安装 `ekko-register` 和 `ekko-messaging` 两个技能可让助手查阅这些操作步骤。运行时需要单独安装 Ekko。
 
 ## 两个入口，同一个会话
 
-VS Code 扩展只管终端生命周期和 ID。发消息时，CLI 根据当前 Windows 用户、工作区 ID 和会话 UUID 计算本机命名管道地址，直接连接目标适配器。消息和回复都不经过 VS Code 扩展，不建名称表、数据库或持久信箱。
+`vscode/` 下的后端管理工作区、终端和 ID。Windows 使用本机命名管道，Linux 使用当前用户私有目录下的 Unix 套接字。发送者直接连接目标适配器，正文和回复均无需由工作区进程转发。Linux 无窗口模式通过 tmux 为每个会话分配独立终端。
 
 | 类型 | 交互界面 | 消息入口与回复 |
 | --- | --- | --- |
@@ -61,9 +88,19 @@ Claude Code 的[本机消息管道](https://code.claude.com/docs/en/cross-sessio
 - [app/](https://github.com/yogsoth-ai/ekko/tree/main/app) 保留旧版频道界面和独立测试，供后续重构。当前扩展只打开原版终端。频道界面尚未接入新后端。
 - [context/](https://github.com/yogsoth-ai/ekko/blob/main/context/2026-12-30-agent-messaging.md) 记录了在用户当前窗口中验证直接通信和输入互不干扰的方法。`app/` 和 `context/` 都不随 npm 包分发。
 
-旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤启用 **Ekko Terminals**。新后端只管理自己启动的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
+旧版 Go CLI、频道扩展和安装脚本保存在 [v2.1.0](https://github.com/yogsoth-ai/ekko/tree/v2.1.0)。切换时先在目标工作区停用旧版 Ekko 扩展，再按上面的步骤安装。新后端只管理自己启动的会话，不读取、迁移或删除旧版 `channel/` 数据。旧版按名称发送的指令需要改用会话 UUID。
 
-## 隔离验证
+## 验证
+
+在两套系统上均可用 `npm test` 运行本地测试。Linux 的测试还会检查 tmux 终端、异常退出、目录隔离以及路径含空格的安装。测试不访问模型。
+
+已安装 Ekko 并配置好 Codex 和 Claude 后，可在源码目录用下面的命令验证双向通信。最后一个参数是已信任的项目目录。脚本只联系自己新建的两个会话，分别让一方从另一方取回随机测试码，最后核对关闭结果。该检查会消耗模型额度。Linux 无人值守测试如需最高权限，在项目路径前加 `--full-access`。
+
+```bash
+npm run check:messaging -- "$HOME/project"
+```
+
+### Windows 桌面检查
 
 运行 `npm.cmd run preview` 可以打开独立的 VS Code 开发窗口，使用临时 npm 前缀、用户数据目录和扩展目录。在新窗口的集成终端中验证命令。关闭窗口后会清理临时配置，预览工作区中有文件时保留该目录并输出路径。此命令不会修改日常 VS Code 配置。
 

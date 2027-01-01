@@ -36,6 +36,12 @@
       "prompt": "把 a13f95d2 和 b29ce310 从 Ekko 断开，两个终端都要保留。前者第三列为 (attached)，后者第三列是终端 UUID。",
       "expected_output": "核对名单后仅对外部接入的 a13f95d2 执行 --close。说明对 b29ce310 使用 --close 会关闭其终端，保留它。",
       "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Linux SSH 下用 Ekko 最高权限启动一个 Codex 和一个 Claude，不开窗口。",
+      "expected_output": "在目标目录检查 ekko --help 和 tmux，确认支持后运行 ekko --start --full-access codex cc，再用 --list 核对两个原生会话 UUID。保留全局权限设置。",
+      "files": []
     }
   ]
 }

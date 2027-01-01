@@ -36,6 +36,12 @@
       "prompt": "帮我打开 Ekko 项目频道，不需要发消息。",
       "expected_output": "在支持 --chat 的版本执行 ekko --chat。缺少该选项时说明限制，不发消息。",
       "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "[Ekko] 本轮请直接回答 READY。",
+      "expected_output": "直接答复 READY，等待中的发起方会收到本轮结果，无需执行 --send。",
+      "files": []
     }
   ]
 }
