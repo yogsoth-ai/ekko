@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
-import { pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
+import { directoryScope, pipeFor, uuid, workspacePipe } from '../vscode/pipe.mjs'
 
-const scope = process.env.EKKO_WORKSPACE_ID
+const headless = process.platform === 'linux' && !process.env.EKKO_WORKSPACE_ID
+const scope = headless ? directoryScope(process.cwd()) : process.env.EKKO_WORKSPACE_ID
 const usage = [
   'ekko --start [--full-access] <codex|cc|pi>[:count] ...  (example: ekko --start codex:2 cc pi)',
   '  --full-access disables approvals and sandboxing for the new Codex and Claude Code sessions',
@@ -26,19 +28,43 @@ async function readReply(socket) {
   return reply
 }
 
-async function workspace() {
+let boot
+function startBackend(stale) {
+  if (stale) rmSync(workspacePipe(scope), { force: true })
+  const worker = fork(new URL('../vscode/headless.mjs', import.meta.url), [], {
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: { ...process.env, EKKO_WORKSPACE_ID: scope }
+  })
+  worker.unref()
+  return new Promise((resolve, reject) => {
+    worker.once('error', reject)
+    worker.once('message', ({ error }) => error ? reject(Error(error)) : resolve())
+    worker.once('exit', () => reject(Error('Ekko backend failed to start')))
+  })
+}
+
+async function workspace(start = false) {
   const socket = connect(workspacePipe(scope))
   try {
     await once(socket, 'connect')
     return socket
   } catch (err) {
     if (err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED') throw err
+    if (headless) {
+      if (!start) return
+      boot ??= startBackend(err.code === 'ECONNREFUSED')
+      await boot
+      const started = await workspace()
+      if (!started) throw Error('Could not connect to the Ekko backend')
+      return started
+    }
     throw Error('No Ekko terminal host for this workspace. Open a new integrated terminal.')
   }
 }
 
 async function list() {
   const socket = await workspace()
+  if (!socket) return []
   socket.write('{"list":true}\n')
   try {
     return await readReply(socket)
@@ -67,7 +93,7 @@ async function resolveIds(ids) {
 }
 
 async function start(provider, fullAccess) {
-  const socket = await workspace()
+  const socket = await workspace(true)
   try {
     socket.write(JSON.stringify({ provider, cwd: process.cwd(), fullAccess }) + '\n')
     const id = await readReply(socket)

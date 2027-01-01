@@ -34,7 +34,7 @@ test('full IDs need the correct workspace even when connecting directly to an ad
   })
   const send = workspace => promisify(execFile)(process.execPath, [entry, '--send', 'hello', '--to', id],
     { cwd: tmpdir(), env: { ...process.env, EKKO_WORKSPACE_ID: workspace }, windowsHide: true, timeout: 4000 })
-  await assert.rejects(send(undefined), /integrated terminal/i)
+  await assert.rejects(send(undefined), process.platform === 'linux' ? /Not running/ : /integrated terminal/i)
   await assert.rejects(send(randomUUID()), /Not running/)
   const result = await send(scope)
   assert.equal(result.stdout.trim(), 'reply hello')

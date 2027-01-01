@@ -6,6 +6,12 @@ import { createInterface } from 'node:readline'
 
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
+// Outside an extension window, Linux shells in the same physical directory share one host.
+export function directoryScope(cwd) {
+  const hash = createHash('sha256').update(cwd).digest('hex').slice(0, 32)
+  return hash.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+}
+
 // A short absolute path works across terminals with different cwd, TMPDIR and XDG_RUNTIME_DIR.
 function socketDirectory() {
   const uid = process.getuid()

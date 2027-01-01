@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { dirname, isAbsolute, join } from 'node:path'
 import { test } from 'node:test'
-import { pipeFor, workspacePipe } from '../vscode/pipe.mjs'
+import { directoryScope, pipeFor, workspacePipe } from '../vscode/pipe.mjs'
 
 const onLinux = { skip: process.platform !== 'linux' }
 const entry = join(import.meta.dirname, '../bin/ekko.mjs')
@@ -91,4 +91,63 @@ test('a trusted Linux Remote window exposes its own backend and CLI to new termi
   assert.equal(env.PATH, join(folder, 'cli') + ':')
   const { stdout } = await exec(process.execPath, [entry, '--list'], { env: { ...process.env, ...env } })
   assert.match(stdout, /^AGENT\tSESSION UUID/)
+})
+
+test('without a window, native terminals share only their launch directory and exit on close', onLinux, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'ekko CLI '))
+  const second = join(root, 'other folder')
+  mkdirSync(second)
+  const env = { ...process.env, PATH: root + ':' + process.env.PATH }
+  delete env.EKKO_WORKSPACE_ID
+  const run = async (cwd, ...args) =>
+    (await exec(process.execPath, [entry, ...args], { cwd, env, timeout: 10000 })).stdout.trim()
+  const ids = []
+  t.after(async () => {
+    if (ids.length) await run(root, '--close', ...ids).catch(() => {})
+    rmSync(root, { force: true, recursive: true })
+  })
+  // The Pi CLI is external. Exercise its real Ekko extension, session start, delivery and settlement.
+  writeFileSync(join(root, 'pi'), [
+    '#!/usr/bin/env node',
+    'const events = {}',
+    'const id = require("node:crypto").randomUUID()',
+    'import(process.argv[3]).then(({ default: register }) => {',
+    '  register({',
+    '    on: (name, fn) => { events[name] = fn },',
+    '    sendMessage({ content }) {',
+    '      if (content === "crash") process.kill(process.pid, "SIGKILL")',
+    '      const text = [id, process.stdin.isTTY, content].join(" ")',
+    '      events.message_end({ message: { role: "assistant", content: [{ type: "text", text }] } })',
+    '      events.agent_settled()',
+    '    }',
+    '  })',
+    '  events.session_start(null, { sessionManager: { getSessionId: () => id }, isIdle: () => true })',
+    '})'
+  ].join('\n'), { mode: 0o700 })
+  const batch = await run(root, '--start', 'pi:2')
+  ids.push(...batch.split(/\r?\n/))
+  assert.equal(new Set(ids).size, 2)
+  const listing = await run(root, '--list')
+  assert.equal(listing.split(/\r?\n/).length, 3)
+  assert.ok(ids.every(id => listing.includes(id)))
+  assert.equal((await run(second, '--list')).split(/\r?\n/).length, 1)
+  await assert.rejects(run(second, '--send', 'other', '--to', ids[0]), /Not running/)
+  const message = '字 "hello"\n$(false)'
+  assert.equal(await run(root, '--send', message, '--to', ids[0].slice(0, 12)), ids[0] + ' true ' + message)
+  await assert.rejects(run(root, '--send', 'crash', '--to', ids[1]), /disconnect|closed/i)
+  await run(root, '--close', ids[0])
+  assert.equal((await run(root, '--list')).split(/\r?\n/).length, 1)
+  for (const id of ids) assert.ok(!existsSync(pipeFor(directoryScope(root), id)), 'stale session socket')
+  await assert.rejects(run(root, '--send', 'closed', '--to', ids[0]), /Not running/)
+  ids.length = 0
+})
+
+test('a missing tmux reports the dependency and leaves no registered session', onLinux, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'ekko empty '))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const env = { ...process.env, PATH: root }
+  delete env.EKKO_WORKSPACE_ID
+  await assert.rejects(exec(process.execPath, [entry, '--start', 'codex'], { cwd: root, env, timeout: 5000 }), /tmux/)
+  const { stdout } = await exec(process.execPath, [entry, '--list'], { cwd: root, env })
+  assert.equal(stdout.trim().split(/\r?\n/).length, 1)
 })
